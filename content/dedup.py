@@ -127,7 +127,7 @@ def _unused_hsk(num: int, covered_norm: set, covered_raw: list, n: int) -> list:
 def hsk_candidates(existing_zh, total: int, below: int | None = None):
     """(quota, words) for `total` Chinese cards (2026-11-30: fill the short levels first). The HSK_FILL_LEVELS levels
     with the fewest saved cards that still have unused list words share the total (ties: the lower level; any
-    remainder to the fewest); each gets twice its share of words in list order, tagged with its card `level`.
+    remainder to the fewest); each gets twice its share of words, most common first, tagged with its card `level`.
     `below` (the one-off fill) leaves out levels with that many cards or more. Nothing when the lists could not be
     fetched or every level reached `below`."""
     covered_norm = {norm(r["expression"]) for r in existing_zh}

@@ -52,3 +52,16 @@ def test_meanings_capped_at_six_keeping_core_sense_of_a_long_entry():
              "cadre", "to kill (slang)")
     r = _readings([gan])[0]["meanings"]
     assert len(r) == 6 and "to do" in r
+
+
+def test_level_words_come_most_common_first(monkeypatch):
+    from content import sources
+
+    class Resp:
+        def json(self):  # the file's pinyin order, with each word's corpus rank
+            return [{"simplified": "癌", "frequency": 6175, "forms": []}, {"simplified": "安心", "frequency": 3080, "forms": []},
+                    {"simplified": "非", "frequency": 949, "forms": []}]
+
+    monkeypatch.setattr(sources, "_get", lambda url: Resp())
+    monkeypatch.setattr(sources, "_hsk_cache", {})
+    assert [w["simplified"] for w in sources.hsk_level_words(7)] == ["非", "安心", "癌"]

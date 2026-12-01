@@ -163,12 +163,14 @@ def _readings(forms: list) -> list:
 
 
 def hsk_level_words(level: int):
+    """A level's words, most common first. The file lists them in pinyin order; `frequency` is each word's rank in a
+    Chinese corpus (的 = 1), so without sorting a level would hand out its a-, b-, c- words first (2026-12-01)."""
     if level in _hsk_cache:
         return _hsk_cache[level]
     r = _get(HSK_RAW.format(level=level))
     words = []
     if r:
-        for item in r.json():
+        for item in sorted(r.json(), key=lambda item: item.get("frequency", 1_000_000)):
             words.append({
                 "simplified": item.get("simplified", ""),
                 "readings": _readings(item.get("forms") or []),

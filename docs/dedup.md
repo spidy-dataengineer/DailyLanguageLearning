@@ -22,7 +22,7 @@ Code: `content/dedup.py` (`norm`, `similar`, `similar_to_any`, `check_candidates
 Dedup is just **set membership** over the finite HSK list (track used words → exclude from seeds).
 No similarity computation needed; scales forever. Which levels (2026-11-30): the `HSK_FILL_LEVELS` levels with the
 fewest saved cards that still have unused words share the day's cards, so the levels stay roughly even; within a
-level, the next unused words in list order. The one-off fill (`fill zh`) does the same for levels under a target count.
+level, the next unused words, most common first (the list's corpus rank, 2026-12-01). The one-off fill (`fill zh`) does the same for levels under a target count.
 
 ## When a vector DB would help (not now)
 `check` already does the "pre-filter, then Claude decides" split with word overlap instead of
