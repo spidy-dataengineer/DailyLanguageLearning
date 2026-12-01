@@ -1,7 +1,7 @@
 # Daily Language-Learning Routine — Prompt
 
 You are running as a scheduled daily routine inside this repository. Your job: add
-**30 English** (10 everyday · 10 business · 10 IELTS) and **30 beginner Chinese** expressions as cards,
+**30 English** (10 everyday · 10 business · 10 IELTS) and **30 Chinese** (HSK levels with the fewest cards) expressions as cards,
 sourced from real content, with **no repeats or near-duplicates**. The Python script
 does all I/O; **you** do the language selection + expansion. Work in the repo directory.
 
@@ -39,8 +39,8 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
 
    Each prints: `today`, `target_count` (en 30, zh 30), `saved_count` (how many expressions are
    already saved — the list itself is not printed; step 3 checks your picks against it),
-   `candidates` (raw source material, including `candidates.sns` saved posts for both languages), and for zh
-   `current_hsk_level`.
+   `candidates` (raw source material, including `candidates.sns` saved posts for both languages), for en
+   `cefr_quota` and `en1_basics`, and for zh `hsk_quota` (rules below).
 
 2. Choose the day's expressions for English and Chinese from the candidates (rules below);
    steps 3–4 check them and expand each into a full learning card.
@@ -53,6 +53,8 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
    - **10 × `everyday`** — what people actually say in casual conversation: reactions, small talk,
      discourse markers, and idioms that are genuinely current. Anchors: "fair enough", "my bad",
      "read the room", "is this seat taken", "call it a day".
+     When `en1_basics` is above 0, EN1 has the fewest cards of EN1–EN5: make at least that many of the ten
+     `EN1` basics — greetings and short daily phrases a beginner needs, still natural and current.
    - **10 × `business`** — workplace English usable today in a meeting, an email, or a stand-up.
      Anchors: "circle back", "loop someone in", "touch base", "align on", "I don't have the
      bandwidth for that", "let's take this offline".
@@ -65,7 +67,14 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
      person saying it this month, at work or with friends, drop it and pick another. **No rare,
      literary, or archaic vocabulary, and no dictionary-headword curiosities.** The `ielts` slots are
      the only place formal, lower-frequency wording belongs — and even there it must be exam-useful,
-     not obscure.
+     not obscure (except the `cefr_quota` slots below).
+   - **`cefr_quota` — EN6/EN7 slots inside the 10 `ielts`:** how many go to each level today, e.g.
+     `{"EN6": 3, "EN7": 7}`; empty means none. EN6/EN7 have far fewer cards than the other levels, so these
+     slots take `candidates.cefr` words (`EN6` = Octanove C1, `EN7` = C2, none saved yet). They are rarer
+     than an exam pick on purpose: choose the ones an advanced reader meets in news, essays or books, and
+     skip archaic, narrowly technical or offensive ones. Teach the word in the phrase it usually lives in;
+     `usage_note` says where such a reader meets it (e.g. "신문 사설·칼럼 — 격식 있는 비판"). Set `source` to
+     `Octanove`; each word's `tatoeba` sentences work as below. `level` is still judged by the card itself.
    - **`level` = how hard the meaning is for a Korean learner, `EN1`–`EN7`** (CEFR-based; the app's
      level test and difficulty filter read it). Judge each card on its own; the slot does not set it.
      - `EN1` A1–A2: basic words, greetings, short daily phrases — "How are you?", "I'm hungry"
@@ -86,7 +95,8 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
      *different* primary source than recent days, for variety). Use `candidates.tatoeba` for
      authentic example sentences (`text`, `url`). Candidates are seeds — prefer real, common usage over source rarity.
    - **Word lists for the `business` and `ielts` slots:** `candidates.tsl` (TOEIC words) seeds `business`,
-     `candidates.nawl` (academic words) seeds `ielts`. Take **at least half** of each slot from its list,
+     `candidates.nawl` (academic words) seeds the `ielts` slots `cefr_quota` leaves. Take **at least half** of
+     each slot from its list,
      skipping any word the frequency test or exam-use rule above rejects. Teach the word in its usual
      collocation when it has one. Set `source` to `TSL` / `NAWL`. Each word carries real sentences in
      `tatoeba`: when one is natural and clear, use it as `example` word for word and set `source_url` to its
@@ -107,7 +117,11 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
      the post's `link` — that marks the post as used. Run them through step 3 like every pick; they do not
      count toward the 30.
 
-   **Chinese (30 items, beginner — 기초부터):**
+   **Chinese (30 items, by `hsk_quota`):**
+   - `hsk_quota` says how many cards each HSK level gets today, e.g. `{"HSK7-9": 10, "HSK6": 10, "HSK5": 10}`:
+     the levels with the fewest cards that still have unused words, so the levels stay roughly even. Each
+     `candidates.hsk` word carries its `level`; make that many cards from each level's words, and a card's
+     `level` is its word's `level`.
    - Use `candidates.hsk` words (already filtered to unused, frequency order) as the backbone;
      use `candidates.inbox` first if present. Each word carries real sentences in `tatoeba`: when one is
      simple enough for the level, use it as `example` word for word and set `source_url` to its `url`.
@@ -123,10 +137,10 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
      A word with one reading stays a normal single-reading card.
    - `meanings` are in **dictionary order, not frequency order** — teach the sense a learner at
      this HSK level needs, which may not be listed first (后 → 뒤, 후 — not 황후; 干 gàn → 하다).
-   - Keep it beginner-appropriate: short, high-frequency, simple sentences. `level` =
-     `HSK<current_hsk_level>`.
+   - Keep examples as short and simple as the word allows: a 7–9 band word still gets a clear sentence of
+     everyday length.
    - **Also append ONE practice object at the END of the Chinese array** that weaves several of
-     the day's Chinese words into 3–4 very simple sentences (beginner-level):
+     the day's Chinese words into 3–4 simple sentences:
      `{"type": "practice", "sentences": [{"zh": "我爸爸的爱好是看书。", "pinyin": "wǒ bàba de àihào shì kàn shū", "ko": "우리 아빠의 취미는 독서야."}, ...]}`.
      Use as many of the day's words as fit naturally. (English array has no practice object.)
    - **SNS posts — EXTRA cards, on top of the 30:** `candidates.sns` lists Chinese-study posts the
@@ -134,7 +148,7 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
      transcript; the transcript is machine-made, so trust the Chinese characters in `summary`/`text`
      over garbled 한글 sound-spellings). From each post take the expressions it actually teaches —
      **up to 5 per post**, the most useful first; skip a post that names no expression. Any level
-     (not limited to `current_hsk_level`; set `level` to the closest `HSK1`–`HSK6`, or `HSK7-9` when the
+     (not limited to `hsk_quota`; set `level` to the closest `HSK1`–`HSK6`, or `HSK7-9` when the
      expression's hardest word is from the 7–9 band). HSK here is the November 2025 syllabus — the list
      `candidates.hsk` comes from (level 1 is only 300 words) — not the 2021 or older lists. Set `source` to
      `Instagram` or `YouTube` (from `link`) and `source_url` to the post's `link` — that is what marks
@@ -244,7 +258,7 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
 ```
 
 Chinese items use the same fields, except **`pronunciation` = pinyin with tone marks PLUS a
-Korean phonetic (한글)**, joined by ` · ` — e.g. `ài hào · 아이 하오`. `level` = `HSK1`,
+Korean phonetic (한글)**, joined by ` · ` — e.g. `ài hào · 아이 하오`. `level` = the word's level (`HSK1` … `HSK7-9`),
 `source` = `HSK` / `Tatoeba` / `Instagram` / `YouTube`. (English `pronunciation` stays IPA only.)
 
 ## Notes

@@ -24,7 +24,18 @@ wording; the run reports the per-slot count.
   The 20 everyday+business items must pass a frequency test; the 10 IELTS items are the only slots where
   formal, lower-frequency wording is allowed. Each card's `Level` is `EN1`–`EN7` by how hard its meaning is
   (table in `routine_prompt.md`; all saved cards re-rated 2026-11-08, rules in the app repo's `docs/levels.md`).
-- **Chinese**: from **HSK1, in order** (progression tracked via the DB). Beginner-appropriate, short.
+  While EN6/EN7 trail every level EN1–EN5, part of the IELTS slots take Octanove C1/C2 words (`cefr_quota`, split
+  by how far each trails); while EN1 is the smallest of EN1–EN5, 3 everyday slots are EN1 basics (`en1_basics`).
+- **Chinese**: the 30 split over the 3 HSK levels with the fewest cards that still have unused words (`hsk_quota`);
+  a card's level is its word's level. Until 2026-12-01 it went from HSK1 upward in order, beginner only, up to HSK6
+  (2026-11-30 user decision "얼추 비슷하게": levels with roughly the same number of cards).
+
+## One-off level fill (2026-12-01)
+`python daily_notion.py fill <en|zh> <total> <below>` prints material for `total` cards for the levels with fewer
+than `below` cards: zh as above, en EN6/EN7 from the C1/C2 lists. A temporary cloud job runs it once (several runs
+in a row, then switched off) with the same card steps as the daily run (`routine_prompt.md` steps 2–5); a separate
+reviewer judges those cards against `docs/card-quality.md` and the nightly fix job fixes what fails, as for any card
+(user 2026-12-01: "batch로 한번 얼추 비슷하게", "QA ... 동일하게 적용", "일회성").
 
 ## Style (genre)
 Seven genres — `everyday` / `business` / `ielts` / `academic` / `travel` / `slang` / `idiom` (in
@@ -41,7 +52,7 @@ there, but hold no reserved slots — they ride inside the ten `everyday` ones.
   slot where formal, lower-frequency wording is allowed, and even there it must be exam-useful.
   (Retired the old `situational` tag — its café/travel/shopping content now lives under `travel`/`everyday`.)
 
-Chinese stays everyday-focused while at beginner level (no genre tag needed).
+Chinese stays everyday-focused (no genre tag needed).
 
 ## Pronunciation
 - English = **IPA** only (e.g. `/ˈpælətəbl̩/`).

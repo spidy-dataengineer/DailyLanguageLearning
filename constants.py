@@ -2,11 +2,19 @@
 import datetime as dt
 
 STYLES = ["everyday", "business", "ielts", "academic", "travel", "slang", "idiom"]
-EN_SOURCES = ["BBC", "Luke's", "Claude", "Merriam-Webster", "Tatoeba", "TSL", "NAWL", "Instagram", "YouTube"]
+EN_SOURCES = ["BBC", "Luke's", "Claude", "Merriam-Webster", "Tatoeba", "TSL", "NAWL", "Octanove", "Instagram", "YouTube"]
 ZH_SOURCES = ["HSK", "CC-CEDICT", "Tatoeba", "Instagram", "YouTube"]
 TARGETS = {"en": 30, "zh": 30}
 SIM_THRESHOLD = 0.85
-MAX_HSK_LEVEL = 6
+# The 2025 HSK syllabus lists by file number (drkameleon `newest`: 7 = the 7–9 band) and the card level each gives.
+HSK_LEVELS = {1: "HSK1", 2: "HSK2", 3: "HSK3", 4: "HSK4", 5: "HSK5", 6: "HSK6", 7: "HSK7-9"}
+# Levels with about the same number of cards (2026-11-30 user "얼추 비슷하게"): the day's Chinese cards come from this
+# many levels, those with the fewest cards; the ielts slots take Octanove C1/C2 words while EN6/EN7 trail EN1–EN5,
+# and the everyday slots lean to EN1 basics while EN1 is the smallest of EN1–EN5.
+HSK_FILL_LEVELS = 3
+CEFR_FILL = {"EN6": "C1", "EN7": "C2"}
+IELTS_SLOTS = 10
+EN1_BASICS = 3
 INTERVALS = {1: 1, 2: 3, 3: 7, 4: 16, 5: 35}
 # Exact names of the environment variables the routine needs (values are never printed; see check-env).
 REQUIRED_ENV = ["NOTION_TOKEN", "NOTION_DB_ID_EN", "NOTION_DB_ID_ZH", "NOTION_DB_ID_INBOX", "DISCORD_WEBHOOK_URL"]

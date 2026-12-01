@@ -10,9 +10,10 @@ import difflib
 import random
 import re
 import sys
+from collections import Counter
 
 from content import sources
-from constants import MAX_HSK_LEVEL, SIM_THRESHOLD
+from constants import CEFR_FILL, EN1_BASICS, HSK_FILL_LEVELS, HSK_LEVELS, IELTS_SLOTS, SIM_THRESHOLD
 
 
 def _log(msg: str) -> None:
@@ -110,22 +111,66 @@ def check_candidates(candidates, existing) -> dict:
     return out
 
 
-def hsk_candidates(existing_zh, n: int = 8):
-    """Walk HSK levels low->high, return (level, next unused words) for progression."""
+def _unused_hsk(num: int, covered_norm: set, covered_raw: list, n: int) -> list:
+    """The first n words of a level's list with no card yet. Stops at n: the 7–9 list has ~5,600 words and each check
+    compares against every saved card."""
+    unused = []
+    for w in sources.hsk_level_words(num):
+        if (w["simplified"] and norm(w["simplified"]) not in covered_norm
+                and not similar_to_any(w["simplified"], covered_raw)):
+            unused.append(w)
+            if len(unused) == n:
+                break
+    return unused
+
+
+def hsk_candidates(existing_zh, total: int, below: int | None = None):
+    """(quota, words) for `total` Chinese cards (2026-11-30: fill the short levels first). The HSK_FILL_LEVELS levels
+    with the fewest saved cards that still have unused list words share the total (ties: the lower level; any
+    remainder to the fewest); each gets twice its share of words in list order, tagged with its card `level`.
+    `below` (the one-off fill) leaves out levels with that many cards or more. Nothing when the lists could not be
+    fetched or every level reached `below`."""
     covered_norm = {norm(r["expression"]) for r in existing_zh}
     covered_raw = [r["expression"] for r in existing_zh]
-    for level in range(1, MAX_HSK_LEVEL + 1):
-        unused = [w for w in sources.hsk_level_words(level)
-                  if w["simplified"]
-                  and norm(w["simplified"]) not in covered_norm
-                  and not similar_to_any(w["simplified"], covered_raw)]
-        if unused:
-            return level, unused[:n]
-    return MAX_HSK_LEVEL, []
+    count = Counter(r["level"] for r in existing_zh)
+    picked = {}
+    for num, level in sorted(HSK_LEVELS.items(), key=lambda kv: count[kv[1]]):
+        if below is not None and count[level] >= below:
+            break
+        words = _unused_hsk(num, covered_norm, covered_raw, 2 * total)
+        if words:
+            picked[level] = words
+            if len(picked) == HSK_FILL_LEVELS:
+                break
+    if not picked:
+        return {}, []
+    base, extra = divmod(total, len(picked))
+    quota = {level: base + (i < extra) for i, level in enumerate(picked)}
+    return quota, [{**w, "level": level} for level, words in picked.items() for w in words[:2 * quota[level]]]
+
+
+def cefr_split(existing_en, slots: int, floor: int) -> dict:
+    """How many of `slots` English cards take Octanove words for EN6 (C1) / EN7 (C2): only the levels with fewer
+    cards than `floor`, split by how far each trails it."""
+    count = Counter(r["level"] for r in existing_en)
+    behind = {level: floor - count[level] for level in CEFR_FILL if count[level] < floor}
+    if len(behind) == 2:
+        en6 = round(slots * behind["EN6"] / (behind["EN6"] + behind["EN7"]))
+        return {"EN6": en6, "EN7": slots - en6}
+    return {level: slots for level in behind}
+
+
+def english_fill(existing_en) -> tuple[dict, int]:
+    """(ielts slots per level for Octanove words, everyday slots for EN1 basics), 2026-11-30 "얼추 비슷하게":
+    EN6/EN7 while they trail every level EN1–EN5, EN1 basics while EN1 is the smallest of those."""
+    count = Counter(r["level"] for r in existing_en)
+    floor = min(count[f"EN{i}"] for i in range(1, 6))
+    return cefr_split(existing_en, IELTS_SLOTS, floor), EN1_BASICS if count["EN1"] == floor else 0
 
 
 def wordlist_candidates(existing_en, name: str, n: int = 20):
-    """Random words of a list (TSL / NAWL) with no card of their own yet, each with real sentences to draw on."""
+    """Random words of a list (TSL / NAWL / Octanove C1 / C2) with no card of their own yet, each with real sentences
+    to draw on."""
     saved = {norm(r["expression"]).removeprefix("to ") for r in existing_en}
     unused = [w for w in sources.english_wordlist(name) if not saved & set(w["forms"])]
     picked = random.sample(unused, min(n, len(unused)))

@@ -2,7 +2,7 @@
 
 A daily automation that pulls real native expressions (podcasts, dictionary,
 example sentences, plus your own Instagram/YouTube picks), writes **30 English** (10 everyday · 10 business · 10 IELTS)
-and **10 beginner Chinese** cards into two separate Notion databases, and pings you on
+and **30 Chinese** cards (HSK levels with the fewest cards first) into two separate Notion databases, and pings you on
 **Discord**. Built to run unattended as a Claude Code cloud routine (`/schedule`) — your PC
 can be off.
 
@@ -31,7 +31,7 @@ Python only does I/O. The routine's own Claude reasoning turns raw material into
 ## Files
 - `daily_notion.py` — thin CLI entry: dispatches `init` / `fetch` / `write` / `review` / `stats` / `migrate` to the concern modules below.
 - `notion_io.py` — Notion API + schema/init/migrate + page (flashcard / practice) layout + ZH audio URLs + fetch + write.
-- `dedup.py` — string-similarity dedup (`similar`, `similar_to_any`) + HSK progression (`hsk_candidates`).
+- `dedup.py` — string-similarity dedup (`similar`, `similar_to_any`) + which HSK words to offer (`hsk_candidates`, fewest-card levels first) and the EN6/EN7 split (`english_fill`, `cefr_split`).
 - `review.py` — SRS (spaced repetition): find due cards, review up to 25/language/day (longest-waiting first), reschedule on the Leitner curve.
 - `stats.py` — read-only learning aggregates (totals / due / box distribution / HSK / streak).
 - `notify.py` — Discord webhook senders (`notify_write` / `notify_review` / `notify_stats`).

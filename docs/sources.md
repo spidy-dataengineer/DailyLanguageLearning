@@ -12,11 +12,12 @@ source never breaks the run.
 | Luke's English Podcast | `teacherluke.co.uk/feed/` | none | high | ✅ |
 | Tatoeba | `content/data/tatoeba_eng.tsv` subset, `{text, url}` | none | high (local file) | ✅ since 2026-11 (the file was missing before, so this was always empty) |
 | TSL (TOEIC) · NAWL (academic) word lists | `content/data/wordlist_en.tsv` → `candidates.tsl` / `nawl`: 20 random words without a card, 3 Tatoeba sentences each | none | high (local file) | ✅ seeds `business` / `ielts` |
+| Octanove C1/C2 word list 1.0 (`openlanguageprofiles/olp-en-cefrj`) | `content/data/wordlist_en.tsv` lists `C1` / `C2` → `candidates.cefr` (the `cefr_quota` ielts slots) and `fill en`: random words without a card, twice the slots | none | high (local file) | ✅ fills EN6 / EN7 since 2026-12-01, source `Octanove` |
 
 ## Chinese
 | Source | Where | Auth | Status |
 |---|---|---|---|
-| HSK list | `drkameleon/complete-hsk-vocabulary` raw JSON, per level, `exclusive/newest` = HSK syllabus of November 2025 (since 2026-11-13; before that `new` = 2021 list) | none | ✅ progression backbone; each word → `readings` (see below). This copy tags only words the repo already had, so it is ~840 words short of the syllabus (10,057 vs 10,898 in `bezlant/hsk-3-vocabulary`), mostly in the 7–9 band |
+| HSK list | `drkameleon/complete-hsk-vocabulary` raw JSON, per level, `exclusive/newest` = HSK syllabus of November 2025 (since 2026-11-13; before that `new` = 2021 list) | none | ✅ backbone, the levels with the fewest cards first (2026-11-30); each word → `readings` (see below). This copy tags only words the repo already had, so it is ~840 words short of the syllabus (10,057 vs 10,898 in `bezlant/hsk-3-vocabulary`), mostly in the 7–9 band |
 | Tatoeba | `content/data/tatoeba_cmn.tsv`, up to 30 characters; 3 sentences on each `candidates.hsk` word | none | ✅ |
 | CC-CEDICT | `content/data/cedict.txt.gz`; `check zh` prints each pick's readings as `dictionary` | none | ✅ pinyin check, extra words |
 

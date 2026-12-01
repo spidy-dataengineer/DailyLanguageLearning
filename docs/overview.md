@@ -22,7 +22,7 @@ Python never calls an LLM API — generation happens inside the Claude routine, 
 |---|---|---|
 | `daily_notion.py` | CLI entry point — thin dispatcher to the modules below | — |
 | `notion_io.py` | Notion API + schema/init + page layout + audio + fetch + write | [notion](notion.md) |
-| `dedup.py` | similarity-based dedup + HSK progression | [dedup](dedup.md) |
+| `dedup.py` | similarity-based dedup + HSK / C1·C2 words for the levels with the fewest cards | [dedup](dedup.md) |
 | `review.py` | SRS review (Leitner intervals) | [review](review.md) |
 | `stats.py` | read-only learning aggregates | [stats](stats.md) |
 | `notify.py` | Discord webhook senders | [notify](notify.md) |

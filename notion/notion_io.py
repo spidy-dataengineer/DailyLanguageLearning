@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import unicodedata
+from collections import Counter
 from urllib.parse import quote
 
 import httpx
@@ -22,7 +23,7 @@ from notion_client.errors import NotionClientErrorBase
 from notion_client.helpers import collect_paginated_api
 
 from content import sources
-from constants import (EN_SOURCES, MAX_HSK_LEVEL, SNS_DAYS, SNS_EN_DB_ID, SNS_TEXT_MAX, SNS_ZH_DB_ID, STYLES,
+from constants import (CEFR_FILL, EN_SOURCES, HSK_LEVELS, SNS_DAYS, SNS_EN_DB_ID, SNS_TEXT_MAX, SNS_ZH_DB_ID, STYLES,
                        TARGETS, ZH_SOURCES, kst_today, period_labels)
 from content.dedup import similar_to_any
 from content.card_check import check_card
@@ -129,16 +130,18 @@ def sns_unused(notion: Client, db_id: str, used_urls: set) -> list:
 # --- fetch mode --------------------------------------------------------------
 
 def fetch(lang: str) -> None:
-    from content.dedup import hsk_candidates, wordlist_candidates  # local to avoid touching dedup at module load
+    from content.dedup import english_fill, hsk_candidates, wordlist_candidates  # local to avoid touching dedup at module load
     notion = _client()
     today = kst_today().isoformat()
     if lang == "en":
         rows = cards_db.saved_rows("en")
+        cefr_quota, basics = english_fill(rows)
         out = {
             "language": "en", "today": today, "target_count": TARGETS["en"],
-            "styles": STYLES,
+            "styles": STYLES, "cefr_quota": cefr_quota, "en1_basics": basics,
             "saved_count": len({r["expression"] for r in rows if r["expression"]}),
             "candidates": {
+                "cefr": {level: wordlist_candidates(rows, CEFR_FILL[level], n=2 * k) for level, k in cefr_quota.items()},
                 "bbc": sources.bbc_six_minute(),
                 "bbc_phrases": sources.bbc_the_english_we_speak(),
                 "youtube": sources.youtube_channels(),
@@ -152,11 +155,11 @@ def fetch(lang: str) -> None:
         }
     elif lang == "zh":
         rows = cards_db.saved_rows("zh")
-        level, hsk = hsk_candidates(rows, n=TARGETS["zh"] * 2)
+        hsk_quota, hsk = hsk_candidates(rows, TARGETS["zh"])
         hsk = [{**w, "tatoeba": sources.tatoeba_samples("cmn", contains=[w["simplified"]], n=3)} for w in hsk]
         out = {
             "language": "zh", "today": today, "target_count": TARGETS["zh"],
-            "current_hsk_level": level, "styles": STYLES,
+            "hsk_quota": hsk_quota, "styles": STYLES,
             "saved_count": len({r["expression"] for r in rows if r["expression"]}),
             "candidates": {
                 "hsk": hsk,
@@ -167,6 +170,25 @@ def fetch(lang: str) -> None:
     else:
         raise SystemExit("fetch arg must be 'en' or 'zh'")
     print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+def fill(lang: str, total: int, below: int) -> None:
+    """Material for the one-off fill (2026-12-01 user "batch로 한번 얼추 비슷하게"): `total` cards for the levels with
+    fewer than `below` cards — zh the fewest HSK levels as in `fetch`, en EN6/EN7 from the Octanove C1/C2 lists.
+    An empty `quota` means those levels are full."""
+    from content.dedup import cefr_split, hsk_candidates, wordlist_candidates  # local, as in fetch
+    if lang not in ("en", "zh"):
+        raise SystemExit("fill arg must be 'en' or 'zh'")
+    rows = cards_db.saved_rows(lang)
+    if lang == "zh":
+        quota, words = hsk_candidates(rows, total, below)
+        candidates = [{**w, "tatoeba": sources.tatoeba_samples("cmn", contains=[w["simplified"]], n=3)} for w in words]
+    else:
+        quota = cefr_split(rows, total, below)
+        candidates = {level: wordlist_candidates(rows, CEFR_FILL[level], n=2 * k) for level, k in quota.items()}
+    print(json.dumps({"language": lang, "today": kst_today().isoformat(),
+                      "level_counts": dict(Counter(r["level"] for r in rows)), "quota": quota,
+                      "candidates": candidates}, ensure_ascii=False, indent=2))
 
 
 # --- check mode --------------------------------------------------------------
@@ -647,7 +669,7 @@ def _expr_schema(lang: str) -> dict:
         schema["Level"] = {"select": {"options": [{"name": "EN-advanced"}]}}
         schema["Source"] = {"select": {"options": [{"name": s} for s in EN_SOURCES]}}
     else:
-        schema["Level"] = {"select": {"options": [{"name": f"HSK{i}"} for i in range(1, MAX_HSK_LEVEL + 1)]}}
+        schema["Level"] = {"select": {"options": [{"name": level} for level in HSK_LEVELS.values()]}}
         schema["Source"] = {"select": {"options": [{"name": s} for s in ZH_SOURCES]}}
     return schema
 

@@ -3,6 +3,7 @@
 Modes:
   python daily_notion.py init <en_page_id> <zh_page_id> [inbox_page_id]   # create the 3 databases
   python daily_notion.py fetch <en|zh>                                    # gather raw material -> JSON on stdout
+  python daily_notion.py fill <en|zh> <total> <below>                     # material for the one-off fill of short levels
   python daily_notion.py check <en|zh> <candidates.json>                  # which candidates are already saved
   python daily_notion.py lint <en_items.json> <zh_items.json>             # write's checks (docs/card-quality.md), no writing
   python daily_notion.py write <en_items.json> <zh_items.json>            # cards to the database, Notion backup + notify
@@ -36,7 +37,8 @@ import sys
 
 from constants import REQUIRED_ENV
 from db import cards_db
-from notion.notion_io import add_options, check, fetch, fix_cards, flagged, init, lint, migrate, missing_options, write
+from notion.notion_io import (add_options, check, fetch, fill, fix_cards, flagged, init, lint, migrate, missing_options,
+                              write)
 from srs.review import review
 from srs.stats import stats
 
@@ -71,6 +73,10 @@ def main(argv) -> None:
         if len(argv) < 3:
             raise SystemExit("usage: daily_notion.py fetch <en|zh>")
         fetch(argv[2])
+    elif cmd == "fill":
+        if len(argv) < 5:
+            raise SystemExit("usage: daily_notion.py fill <en|zh> <total> <below>")
+        fill(argv[2], int(argv[3]), int(argv[4]))
     elif cmd == "check":
         if len(argv) < 4:
             raise SystemExit("usage: daily_notion.py check <en|zh> <candidates.json>")
