@@ -131,54 +131,97 @@ def cards_by_id(ids: list[str]) -> dict[str, dict]:
 
 
 # Words learners starred among a question's wrong options (app 다른 보기, table option_stars since 2026-12-15). The
-# morning routine makes them cards (owner 2026-12-16 "매일 작업이 카드로 만드는것도 허락"); once a card teaches the
-# word, the learners' stars move to that card, so their 단어장 shows it as a full card. The key is the app's own
-# (src/App.tsx cardOf): the expression trimmed and lowercased.
+# morning routine makes them cards, about 10 a day (owner 2026-12-16 "매일 작업이 카드로 만드는것도 허락", "하루
+# 10장정도"). A star moves to a card (card_stars, so the 단어장 shows the full card) only after the routine judged that
+# the card teaches the sense the option showed: a word of several senses must not land on a card of another (owner
+# 2026-12-16 "그렇게 하자"; pick up "태우러 가다" vs a card on "감지하다"). Each judgment is a card_reviews row, rule
+# "star-link:<key>", run "star-link-<lang>-<date>": pass moves the stars, fail leaves them as words, and neither is asked
+# again until that card changes. The key is the expression trimmed and lowercased.
 STARRED_MAX = 10
+STAR_RULE = "star-link:"
 
 
 def _word_key(expression: str) -> str:
     return expression.strip().lower()
 
 
-def starred_words(stars: list[dict], saved: list[str], levels: dict[str, str], n: int = STARRED_MAX) -> list[dict]:
-    """The starred words no saved card teaches yet (same or nearly the same expression), the most learners first:
-    expression, meaning_ko, learners, and the level of the card the word was a wrong option on."""
+def starred_words(stars: list[dict], saved: list[str], levels: dict[str, str], judged: set[str],
+                  taught: dict[str, dict], n: int = STARRED_MAX) -> dict[str, list[dict]]:
+    """The starred words still to settle, the most learners first, up to n of each kind: expression, meaning_ko as the
+    option showed it, learners, and the level of the card it was an option on. `new` ones no saved card has, nor
+    nearly (a near one stays a word); `taught` ones a card in use has with the same expression (`taught`, by key),
+    given with that card so the routine compares the senses. Words in `judged` are settled."""
     from content.dedup import similar_to_any  # local, as in notion_io.fetch
-    taught = {_word_key(e) for e in saved}
     words: dict[str, dict] = {}
+    skip = set(judged)
     for s in stars:
         key = _word_key(s["expression"])
+        if key in skip:
+            continue
         if key not in words:
-            if key in taught or similar_to_any(s["expression"], saved):
+            card = taught.get(key)
+            if not card and similar_to_any(s["expression"], saved):
+                skip.add(key)
                 continue
             words[key] = {"expression": s["expression"].strip(), "meaning_ko": s["meaning_ko"], "learners": 0,
                           "level": levels.get(s["card_id"])}
+            if card:
+                words[key]["card"] = card
         words[key]["learners"] += 1
-    return sorted(words.values(), key=lambda w: -w["learners"])[:n]
+    ranked = sorted(words.values(), key=lambda w: -w["learners"])
+    return {"new": [w for w in ranked if "card" not in w][:n], "taught": [w for w in ranked if "card" in w][:n]}
 
 
-def starred_candidates(lang: str, saved: list[str]) -> list[dict]:
+def _star_judgments(lang: str) -> dict[str, dict]:
+    """Starred word key → the card judged for it and the verdict, for judgments made after that card last changed."""
+    rows = _get_all("card_reviews", {"select": "card_id,rule,verdict,reviewed_at", "run": f"like.star-link-{lang}-*",
+                                     "order": "id"})
+    ids = sorted({r["card_id"] for r in rows})
+    changed = {}
+    for i in range(0, len(ids), 100):
+        changed.update({c["id"]: c["updated_at"] for c in _get_all("cards", {
+            "select": "id,updated_at", "id": f"in.({','.join(ids[i:i + 100])})", "order": "id"})})
+    return {r["rule"][len(STAR_RULE):]: {"card_id": r["card_id"], "verdict": r["verdict"]} for r in rows
+            if r["card_id"] in changed and _when(r["reviewed_at"]) > _when(changed[r["card_id"]])}
+
+
+def starred_candidates(lang: str, saved: list[str]) -> dict[str, list[dict]]:
     stars = _get_all("option_stars", {"select": "expression,meaning_ko,card_id", "lang": f"eq.{lang}",
                                       "order": "created_at"})
+    if not stars:
+        return {"new": [], "taught": []}
     ids = sorted({s["card_id"] for s in stars})
     levels = {}
     for i in range(0, len(ids), 100):
         levels.update({c["id"]: c["level"] for c in _get_all("cards", {
             "select": "id,level", "id": f"in.({','.join(ids[i:i + 100])})", "order": "id"})})
-    return starred_words(stars, saved, levels)
+    keys = {_word_key(s["expression"]) for s in stars}
+    taught = {}
+    for c in _get_all("cards", {"select": "id,expression,meaning_ko,pronunciation", "lang": f"eq.{lang}",
+                                "archived_at": "is.null", "order": "id"}):
+        if _word_key(c["expression"]) in keys:
+            taught[_word_key(c["expression"])] = c
+    return starred_words(stars, saved, levels, set(_star_judgments(lang)), taught)
+
+
+def judge_stars(lang: str, judgments: list[dict], today: dt.date) -> None:
+    """Records the routine's judgments ({card_id, expression, same, reason}): whether that card teaches the starred
+    word's sense. A card made from a starred word is judged the same."""
+    rows = [{"card_id": j["card_id"], "rule": STAR_RULE + _word_key(j["expression"]),
+             "verdict": "pass" if j["same"] else "fail", "reason": j.get("reason") or "",
+             "run": f"star-link-{lang}-{today.isoformat()}"} for j in judgments]
+    if rows:
+        r = requests.post(_url("card_reviews"), headers=_headers("return=minimal"), json=rows, timeout=TIMEOUT)
+        r.raise_for_status()
 
 
 def move_stars(lang: str) -> int:
-    """Moves each learner's star on a word that a card in use now teaches from option_stars to that card
+    """Moves each learner's star on a word judged the same as a card (pass) from option_stars to that card
     (card_stars). Returns how many stars moved. A star whose move failed stays and moves on the next run."""
     stars = _get_all("option_stars", {"select": "player_id,expression", "lang": f"eq.{lang}", "order": "created_at"})
     if not stars:
         return 0
-    card_of: dict[str, str] = {}
-    for c in _get_all("cards", {"select": "id,expression", "lang": f"eq.{lang}", "archived_at": "is.null",
-                                "order": "id"}):
-        card_of.setdefault(_word_key(c["expression"]), c["id"])
+    card_of = {k: j["card_id"] for k, j in _star_judgments(lang).items() if j["verdict"] == "pass"}
     moved = 0
     for s in stars:
         card_id = card_of.get(_word_key(s["expression"]))

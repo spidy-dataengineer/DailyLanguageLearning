@@ -33,20 +33,41 @@ def test_sends_the_key_only_when_this_machine_has_one(monkeypatch):
         "Content-Type": "application/json", "apikey": "local-key", "Prefer": "return=minimal"}
 
 
-def test_starred_words_are_the_untaught_ones_most_learners_first():
+def test_starred_words_split_into_new_ones_and_ones_a_card_has_most_learners_first():
     stars = [
         {"expression": "do a 360", "meaning_ko": "한 바퀴 돌다", "card_id": "c1"},
         {"expression": "make a splash", "meaning_ko": "큰 화제를 일으키다", "card_id": "c2"},
         {"expression": " Make a splash", "meaning_ko": "큰 화제를 일으키다", "card_id": "c3"},
-        {"expression": "pay my bills", "meaning_ko": "공과금을 내다", "card_id": "c1"},  # a card teaches it
+        {"expression": "pick up", "meaning_ko": "태우러 가다", "card_id": "c1"},  # a card has it: compare the senses
+        {"expression": "pay my bills", "meaning_ko": "공과금을 내다", "card_id": "c1"},  # judged already
         {"expression": "Take a stand.", "meaning_ko": "입장을 밝히다", "card_id": "c1"},  # nearly a saved card
     ]
-    words = cards_db.starred_words(stars, ["Pay my bills", "take a stand"], {"c1": "EN3", "c2": "EN2"})
-    assert words == [
-        {"expression": "make a splash", "meaning_ko": "큰 화제를 일으키다", "learners": 2, "level": "EN2"},
-        {"expression": "do a 360", "meaning_ko": "한 바퀴 돌다", "learners": 1, "level": "EN3"},
-    ]
-    assert len(cards_db.starred_words(stars, [], {}, n=1)) == 1
+    pick_up = {"id": "c5", "expression": "pick up", "meaning_ko": "(신호나 소리를) 감지하다", "pronunciation": ""}
+    words = cards_db.starred_words(stars, ["pick up", "Pay my bills", "take a stand"], {"c1": "EN3", "c2": "EN2"},
+                                   {"pay my bills"}, {"pick up": pick_up, "pay my bills": {"id": "c6"}})
+    assert words == {
+        "new": [{"expression": "make a splash", "meaning_ko": "큰 화제를 일으키다", "learners": 2, "level": "EN2"},
+                {"expression": "do a 360", "meaning_ko": "한 바퀴 돌다", "learners": 1, "level": "EN3"}],
+        "taught": [{"expression": "pick up", "meaning_ko": "태우러 가다", "learners": 1, "level": "EN3", "card": pick_up}],
+    }
+    assert [len(v) for v in cards_db.starred_words(stars, [], {}, set(), {}, n=1).values()] == [1, 0]
+
+
+def test_a_star_judgment_stands_only_until_its_card_changes(monkeypatch):
+    tables = {
+        "card_reviews": [
+            {"card_id": "c9", "rule": "star-link:make a splash", "verdict": "pass", "reviewed_at": "2026-12-17T00:00:00Z"},
+            {"card_id": "c5", "rule": "star-link:pick up", "verdict": "fail", "reviewed_at": "2026-12-17T00:00:00Z"},
+            {"card_id": "c7", "rule": "star-link:hit the road", "verdict": "pass", "reviewed_at": "2026-12-17T00:00:00Z"},
+        ],
+        "cards": [{"id": "c5", "updated_at": "2026-12-16T00:00:00Z"}, {"id": "c7", "updated_at": "2026-12-18T00:00:00Z"},
+                  {"id": "c9", "updated_at": "2026-12-16T00:00:00Z"}],
+    }
+    seen = []
+    monkeypatch.setattr(cards_db, "_get_all", lambda table, params: seen.append(params) or tables[table])
+    assert cards_db._star_judgments("en") == {"make a splash": {"card_id": "c9", "verdict": "pass"},
+                                              "pick up": {"card_id": "c5", "verdict": "fail"}}
+    assert seen[0]["run"] == "like.star-link-en-*"
 
 
 class _Answer:
@@ -54,12 +75,30 @@ class _Answer:
         pass
 
 
-def test_moves_a_star_to_the_card_that_now_teaches_the_word(monkeypatch):
+def test_judging_stars_records_a_review_per_word(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cards_db.requests, "post", lambda url, **kw: calls.append((url, kw)) or _Answer())
+    cards_db.judge_stars("en", [{"card_id": "c9", "expression": " Make a splash", "same": True},
+                                {"card_id": "c5", "expression": "pick up", "same": False, "reason": "다른 뜻"}],
+                         dt.date(2026, 12, 17))
+    (url, kw), = calls
+    assert url.endswith("/card_reviews")
+    assert kw["json"] == [
+        {"card_id": "c9", "rule": "star-link:make a splash", "verdict": "pass", "reason": "", "run": "star-link-en-2026-12-17"},
+        {"card_id": "c5", "rule": "star-link:pick up", "verdict": "fail", "reason": "다른 뜻", "run": "star-link-en-2026-12-17"},
+    ]
+    cards_db.judge_stars("en", [], dt.date(2026, 12, 17))
+    assert len(calls) == 1
+
+
+def test_moves_a_star_only_to_a_card_judged_to_teach_that_sense(monkeypatch):
     tables = {
-        "option_stars": [{"player_id": "p1", "expression": "Make a splash"}, {"player_id": "p2", "expression": "do a 360"}],
-        "cards": [{"id": "c9", "expression": "make a splash"}],
+        "option_stars": [{"player_id": "p1", "expression": "Make a splash"}, {"player_id": "p2", "expression": "do a 360"},
+                         {"player_id": "p3", "expression": "pick up"}],
     }
     monkeypatch.setattr(cards_db, "_get_all", lambda table, params: tables[table])
+    monkeypatch.setattr(cards_db, "_star_judgments", lambda lang: {"make a splash": {"card_id": "c9", "verdict": "pass"},
+                                                                   "pick up": {"card_id": "c5", "verdict": "fail"}})
     calls = []
     monkeypatch.setattr(cards_db.requests, "post", lambda url, **kw: calls.append(("post", url, kw)) or _Answer())
     monkeypatch.setattr(cards_db.requests, "delete", lambda url, **kw: calls.append(("delete", url, kw)) or _Answer())

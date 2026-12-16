@@ -445,6 +445,7 @@ def write(en_file, zh_file) -> None:
     skipped, db_failed, backup_pending, options_refused, options_warnings = [], [], [], [], []
     cards_refused = []
     processed_inbox = []
+    judgments = {"en": [], "zh": []}  # starred words: is a card the sense the option showed (cards_db.judge_stars)
     for lang, path, db_env in [("en", en_file, "NOTION_DB_ID_EN"), ("zh", zh_file, "NOTION_DB_ID_ZH")]:
         if not path or not os.path.exists(path):
             continue
@@ -456,6 +457,9 @@ def write(en_file, zh_file) -> None:
         for item in items:
             if item.get("type") == "practice":
                 _write_practice(notion, ds, item.get("sentences") or [])
+                continue
+            if item.get("type") == "star-link":
+                judgments[lang].append(item)
                 continue
             expr = (item.get("expression") or "").strip()
             if not expr:
@@ -485,6 +489,9 @@ def write(en_file, zh_file) -> None:
                 continue
             seen.append(expr)
             written[lang].append(item)
+            if item.get("from_star"):
+                judgments[lang].append({"card_id": card_id, "expression": expr, "same": True,
+                                        "reason": "made from the starred word"})
             if item.get("inbox_page_id"):
                 processed_inbox.append(item["inbox_page_id"])
             try:
@@ -500,6 +507,7 @@ def write(en_file, zh_file) -> None:
     stars_moved, stars_failed = {}, []
     for lang in ("en", "zh"):
         try:
+            cards_db.judge_stars(lang, judgments[lang], today)
             stars_moved[lang] = cards_db.move_stars(lang)
         except requests.RequestException as e:
             stars_failed.append(f"{lang}: {e}")
@@ -521,7 +529,7 @@ def lint(en_file, zh_file) -> None:
         if not path or not os.path.exists(path):
             continue
         with open(path, encoding="utf-8") as f:
-            items = [i for i in json.load(f) if i.get("type") != "practice"]
+            items = [i for i in json.load(f) if i.get("type") not in ("practice", "star-link")]
         used = cards_db.option_uses(lang)
         for item in items:
             problem = check_card(item, lang)
