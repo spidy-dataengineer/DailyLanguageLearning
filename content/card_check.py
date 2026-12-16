@@ -29,9 +29,11 @@ def check_card(item: dict, lang: str) -> str | None:
         return f"{name}: 설명에 메모·틀 이름 ({_NOTES.search(note).group(0).strip()})"
     if not note.strip():
         return f"{name}: 설명이 비어 있음"
+    # 예문-04 covers the second example and both translations too (2026-12-09: 179 second examples had slipped through).
+    for field in ("example", "example2", "example_ko", "example2_ko"):
+        if _DASH.search(item.get(field) or ""):
+            return f"{name}: 예문에 줄표 ({field})"
     example = item.get("example") or ""
-    if _DASH.search(example):
-        return f"{name}: 예문에 줄표"
     size = example_size(example, lang)
     if not _SHORTEST <= size <= _LONGEST:
         unit = "자" if lang == "zh" else "단어"

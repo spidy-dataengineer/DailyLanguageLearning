@@ -154,20 +154,6 @@ def cards_full(ids: list[str]) -> dict[str, dict]:
     return {c["id"]: c for c in rows}
 
 
-def flagged_cards(since: dt.datetime) -> list[dict]:
-    """Cards the daily review (card_reviews run `daily-YYYY-MM-DD`) failed since `since` and nobody changed after,
-    each with those fails."""
-    fails = _get_all("card_reviews", {"select": "card_id,rule,reason,reviewed_at", "run": "like.daily-*",
-                                      "verdict": "eq.fail", "reviewed_at": f"gte.{since.isoformat()}", "order": "id"})
-    cards = cards_full(sorted({f["card_id"] for f in fails}))
-    out: dict[str, dict] = {}
-    for f in fails:
-        card = cards.get(f["card_id"])
-        if card and _when(card["updated_at"]) < _when(f["reviewed_at"]):
-            out.setdefault(card["id"], {**card, "fails": []})["fails"].append({"rule": f["rule"], "reason": f["reason"]})
-    return list(out.values())
-
-
 def update_card(card_id: str, expression: str, change: dict) -> bool:
     """Writes the changed fields if the card still has that expression; False when it changed meanwhile."""
     r = requests.patch(_url("cards"), headers=_headers("return=representation"), timeout=TIMEOUT,

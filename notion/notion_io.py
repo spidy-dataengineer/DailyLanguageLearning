@@ -563,12 +563,7 @@ def add_options(path: str) -> None:
     print(json.dumps({"added": added, "refused": refused, "warnings": warnings}, ensure_ascii=False, indent=2))
 
 
-# --- fixing cards the daily review failed (docs/card-quality.md) -------------
-
-def flagged(days: int = 3) -> None:
-    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
-    print(json.dumps({"cards": cards_db.flagged_cards(since)}, ensure_ascii=False, indent=2))
-
+# --- fixing saved cards (docs/card-quality.md) ------------------------------
 
 def fix_cards(path: str, dry_run: bool = False) -> None:
     """Rewrites fields of saved cards ([{"id", "expression", <fields>}]) after the checks `write` makes, and prints

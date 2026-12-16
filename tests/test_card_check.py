@@ -18,6 +18,8 @@ def test_refuses_editing_notes_and_field_labels_in_the_explanation():
 def test_refuses_an_empty_explanation_or_a_dash_in_the_example():
     assert "비어 있음" in check_card({**CARD, "usage_note": "  "}, "en")
     assert "줄표" in check_card({**CARD, "example": "Fair enough — let's go."}, "en")
+    for field in ("example2", "example_ko", "example2_ko"):
+        assert f"줄표 ({field})" in check_card({**CARD, field: "좋아 — 가자."}, "en")
 
 
 def test_refuses_an_example_far_too_short_or_too_long():

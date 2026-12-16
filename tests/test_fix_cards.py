@@ -17,19 +17,6 @@ def test_reads_database_times_with_any_number_of_second_digits():
     assert cards_db._when("2026-11-25T00:40:12Z") == dt.datetime(2026, 11, 25, 0, 40, 12, tzinfo=dt.timezone.utc)
 
 
-def test_lists_only_fails_nobody_fixed_after_the_review(monkeypatch):
-    fails = [
-        {"card_id": "c1", "rule": "오답-03", "reason": "끝맺음이 섞임", "reviewed_at": "2026-11-25T00:40:00+00:00"},
-        {"card_id": "c1", "rule": "설명-02", "reason": "전문 용어", "reviewed_at": "2026-11-25T00:40:00+00:00"},
-        {"card_id": "c2", "rule": "오답-05", "reason": "주제 밖", "reviewed_at": "2026-11-24T00:40:00+00:00"},
-    ]
-    fixed_since = {**CARD, "id": "c2", "updated_at": "2026-11-24T09:00:00+00:00"}
-    monkeypatch.setattr(cards_db, "_get_all", lambda table, params: fails if table == "card_reviews" else [CARD, fixed_since])
-    out = cards_db.flagged_cards(dt.datetime(2026, 11, 22, tzinfo=dt.timezone.utc))
-    assert [c["id"] for c in out] == ["c1"]
-    assert out[0]["fails"] == [{"rule": "오답-03", "reason": "끝맺음이 섞임"}, {"rule": "설명-02", "reason": "전문 용어"}]
-
-
 def run_fix(monkeypatch, tmp_path, capsys, entries, updated=True, dry_run=False):
     writes = []
     monkeypatch.setattr(cards_db, "cards_full", lambda ids: {"c1": dict(CARD)})
