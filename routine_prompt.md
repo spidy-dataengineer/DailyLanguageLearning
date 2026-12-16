@@ -159,6 +159,17 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
    `source` to `Instagram` or `YouTube` (based on the link), `source_url` to the link, and
    `inbox_page_id` to that row's `inbox_page_id` so the script marks it processed.
 
+   **Starred words — EXTRA cards, on top of the 30:** `candidates.starred` lists wrong options that learners
+   starred in the app because they did not know them (owner 2026-12-16): `expression`, `meaning_ko` as the option
+   showed it, `learners` (how many starred it) and `level` (the level of the card it was an option on), most
+   learners first, up to 10. No card teaches them yet. Make a card for each one that passes the rules, with
+   `expression` exactly as written: the app links the starred option to a card only by the same expression, and
+   `write` then moves the learners' stars to the new card. If the expression itself breaks a rule of
+   `docs/card-quality.md`, skip it and name it in your summary. Judge `level` and `style` by step 2 like any card
+   (the given `level` is only a hint), and write `meaning_ko` from the word's real main sense (the option showed one
+   short sense). Set `source` to `Claude` for English and `CC-CEDICT` for Chinese, `source_url` null. Run them
+   through step 3 like every pick; they do not count toward the 30. In your summary list them with `learners`.
+
    **Pick before you write cards:** first choose the expressions only — about 1.5× the target
    (≈45 English, ≈45 Chinese) — then run step 3, and only expand the survivors into full cards.
 

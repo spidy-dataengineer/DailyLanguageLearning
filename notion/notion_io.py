@@ -151,6 +151,7 @@ def fetch(lang: str) -> None:
                 "nawl": wordlist_candidates(rows, "NAWL"),
                 "inbox": inbox_unprocessed(notion, "English"),
                 "sns": sns_unused(notion, SNS_EN_DB_ID, {r["source_url"] for r in rows if r["source_url"]}),
+                "starred": cards_db.starred_candidates("en", [r["expression"] for r in rows if r["expression"]]),
             },
         }
     elif lang == "zh":
@@ -165,6 +166,7 @@ def fetch(lang: str) -> None:
                 "hsk": hsk,
                 "inbox": inbox_unprocessed(notion, "Chinese"),
                 "sns": sns_unused(notion, SNS_ZH_DB_ID, {r["source_url"] for r in rows if r["source_url"]}),
+                "starred": cards_db.starred_candidates("zh", [r["expression"] for r in rows if r["expression"]]),
             },
         }
     else:
@@ -495,13 +497,20 @@ def write(en_file, zh_file) -> None:
                 backup_pending.append(f"{lang}: {expr} ({e})")
     for pid in set(processed_inbox):
         notion.pages.update(page_id=pid, properties={"Processed": {"checkbox": True}})
+    stars_moved, stars_failed = {}, []
+    for lang in ("en", "zh"):
+        try:
+            stars_moved[lang] = cards_db.move_stars(lang)
+        except requests.RequestException as e:
+            stars_failed.append(f"{lang}: {e}")
     notify_write(written)
     if skipped:
         _log(f"skipped {len(skipped)} similar/duplicate: {skipped}")
     print(json.dumps({"written_en": len(written["en"]), "written_zh": len(written["zh"]), "skipped": skipped,
                       "cards_refused": cards_refused,
                       "db_failed": db_failed, "backup_pending": backup_pending,
-                      "options_refused": options_refused, "options_warnings": options_warnings},
+                      "options_refused": options_refused, "options_warnings": options_warnings,
+                      "stars_moved": stars_moved, "stars_failed": stars_failed},
                      ensure_ascii=False, indent=2))
 
 

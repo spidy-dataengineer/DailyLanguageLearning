@@ -130,6 +130,71 @@ def cards_by_id(ids: list[str]) -> dict[str, dict]:
     return {c["id"]: c for c in r.json()}
 
 
+# Words learners starred among a question's wrong options (app 다른 보기, table option_stars since 2026-12-15). The
+# morning routine makes them cards (owner 2026-12-16 "매일 작업이 카드로 만드는것도 허락"); once a card teaches the
+# word, the learners' stars move to that card, so their 단어장 shows it as a full card. The key is the app's own
+# (src/App.tsx cardOf): the expression trimmed and lowercased.
+STARRED_MAX = 10
+
+
+def _word_key(expression: str) -> str:
+    return expression.strip().lower()
+
+
+def starred_words(stars: list[dict], saved: list[str], levels: dict[str, str], n: int = STARRED_MAX) -> list[dict]:
+    """The starred words no saved card teaches yet (same or nearly the same expression), the most learners first:
+    expression, meaning_ko, learners, and the level of the card the word was a wrong option on."""
+    from content.dedup import similar_to_any  # local, as in notion_io.fetch
+    taught = {_word_key(e) for e in saved}
+    words: dict[str, dict] = {}
+    for s in stars:
+        key = _word_key(s["expression"])
+        if key not in words:
+            if key in taught or similar_to_any(s["expression"], saved):
+                continue
+            words[key] = {"expression": s["expression"].strip(), "meaning_ko": s["meaning_ko"], "learners": 0,
+                          "level": levels.get(s["card_id"])}
+        words[key]["learners"] += 1
+    return sorted(words.values(), key=lambda w: -w["learners"])[:n]
+
+
+def starred_candidates(lang: str, saved: list[str]) -> list[dict]:
+    stars = _get_all("option_stars", {"select": "expression,meaning_ko,card_id", "lang": f"eq.{lang}",
+                                      "order": "created_at"})
+    ids = sorted({s["card_id"] for s in stars})
+    levels = {}
+    for i in range(0, len(ids), 100):
+        levels.update({c["id"]: c["level"] for c in _get_all("cards", {
+            "select": "id,level", "id": f"in.({','.join(ids[i:i + 100])})", "order": "id"})})
+    return starred_words(stars, saved, levels)
+
+
+def move_stars(lang: str) -> int:
+    """Moves each learner's star on a word that a card in use now teaches from option_stars to that card
+    (card_stars). Returns how many stars moved. A star whose move failed stays and moves on the next run."""
+    stars = _get_all("option_stars", {"select": "player_id,expression", "lang": f"eq.{lang}", "order": "created_at"})
+    if not stars:
+        return 0
+    card_of: dict[str, str] = {}
+    for c in _get_all("cards", {"select": "id,expression", "lang": f"eq.{lang}", "archived_at": "is.null",
+                                "order": "id"}):
+        card_of.setdefault(_word_key(c["expression"]), c["id"])
+    moved = 0
+    for s in stars:
+        card_id = card_of.get(_word_key(s["expression"]))
+        if not card_id:
+            continue
+        r = requests.post(_url("card_stars"), headers=_headers("resolution=ignore-duplicates,return=minimal"),
+                          params={"on_conflict": "player_id,card_id"}, timeout=TIMEOUT,
+                          json={"player_id": s["player_id"], "card_id": card_id})
+        r.raise_for_status()
+        r = requests.delete(_url("option_stars"), headers=_headers("return=minimal"), timeout=TIMEOUT, params={
+            "player_id": f"eq.{s['player_id']}", "lang": f"eq.{lang}", "expression": f"eq.{s['expression']}"})
+        r.raise_for_status()
+        moved += 1
+    return moved
+
+
 def set_options(card_id: str, expression: str, options: list) -> bool:
     """Writes the options if the card still has that expression; False when it changed meanwhile."""
     r = requests.patch(_url("cards"), headers=_headers("return=representation"), timeout=TIMEOUT,
