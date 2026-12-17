@@ -8,6 +8,7 @@
 | `wordlist_en.tsv` | TSL 1.2, NAWL 1.2, https://www.newgeneralservicelist.com/ | CC BY-SA 4.0 |
 | `wordlist_en.tsv` 의 `C1`·`C2` 줄 | Octanove C1/C2 낱말 목록 1.0, https://github.com/openlanguageprofiles/olp-en-cefrj | CC BY-SA 4.0 |
 | `cedict.txt.gz` | CC-CEDICT, https://www.mdbg.net/chinese/dictionary?page=cc-cedict | CC BY-SA 4.0 |
+| `krdict.tsv.gz` (2026-12-17, `prepare_sources.py --korean`) | 국립국어원 한국어기초사전 JSON 2026-11-19 판 (https://krdict.korean.go.kr), 레벨 나누기에 국립국어원 한국어 학습용 어휘 목록 (2003) | 기초사전 CC BY-SA 2.0 KR (https://kdict.korean.go.kr/info/copyright), 어휘 목록 공공누리 1유형. 카드 Source `한국어기초사전` |
 
 - 문장 파일은 원본 일부: 영어 5~15단어 중 목록 단어당 최대 8문장, 중국어 30자 이하
 - CC BY-SA 자료를 고쳐 공개하면 같은 조건으로 공개해야 함. 카드 Source 칸으로 구분

@@ -58,7 +58,9 @@ def check_batch(rule: str, part: str, n: int, prefix: str, ecdict: str | None) -
     judged_fixes = {r["run"] for r in _get_all("card_reviews", {"select": "run", "run": "like.ai3-fix-*",
                                                                 "rule": f"eq.{rule}", "order": "id",
                                                                 **_part("card_id", part)})}
-    cards = {c["id"]: c for c in _get_all("cards", {"select": ",".join(FIELDS), "archived_at": "is.null",
+    # Korean cards (2026-12-17) are not checked here yet: these checks read a Korean explanation of an English or
+    # Chinese card.
+    cards = {c["id"]: c for c in _get_all("cards", {"select": ",".join(FIELDS), "archived_at": "is.null", "lang": "in.(en,zh)",
                                                      "order": "id", **_part("id", part)})}
     rows = [{**cards[f["card_id"]], **f["after"], "run": f"ai3-fix-{f['id']}"} for f in fixes
             if f"ai3-fix-{f['id']}" not in judged_fixes and f["card_id"] in cards][:n]
@@ -329,7 +331,7 @@ def sweep_batch(rule: str, since: str, n: int, out: str) -> dict:
     in with save-reviews as rule <rule>, run sweep-<rule>-<since>; a fail becomes a fix-batch row."""
     run = f"{SWEEP}{rule}-{since}"
     judged = {r["card_id"] for r in _get_all("card_reviews", {"select": "card_id", "run": f"eq.{run}", "order": "id"})}
-    left = [c["id"] for c in _get_all("cards", {"select": "id", "archived_at": "is.null", "order": "id"})
+    left = [c["id"] for c in _get_all("cards", {"select": "id", "archived_at": "is.null", "lang": "in.(en,zh)", "order": "id"})
             if c["id"] not in judged]
     rows = _many("cards", {"select": ",".join(FIELDS), "order": "id"}, left[:n], column="id")
     _dump(out, {"rule": rule, "rows": [{**c, "run": run} for c in rows]})

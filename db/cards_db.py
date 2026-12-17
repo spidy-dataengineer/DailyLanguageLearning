@@ -14,7 +14,7 @@ import re
 
 import requests
 
-from constants import STYLES, SUPABASE_URL
+from constants import KO_STYLES, STYLES, SUPABASE_URL
 from content.options_check import option_key
 
 PAGE = 1000
@@ -77,14 +77,27 @@ def card_row(item: dict, lang: str, options: list | None, audio_url: str | None,
         "example2_ko": item.get("example2_ko") or "",
         "pronunciation": item.get("pronunciation") or "",
         "usage_note": item.get("usage_note") or "",
-        "style": item.get("style") if item.get("style") in STYLES else "",
+        "style": item.get("style") if item.get("style") in (KO_STYLES if lang == "ko" else STYLES) else "",
         "level": item.get("level") or "",
         "origin": item.get("source") or "",
         "source_url": item.get("source_url"),
         "audio_url": audio_url,
         "added_on": today.isoformat(),
         "options": options,
+        # Korean only: the column came with Korean cards (language-quiz supabase/2026-12-17-korean-cards.sql)
+        **({"example_form": (item.get("example_form") or "").strip()} if lang == "ko" else {}),
     }
+
+
+def insert_explanations(card_id: str, explanations: dict) -> None:
+    """A Korean card's English and Chinese explanations ({lang: {meaning, example, example2, usage_note, options}}),
+    written with the card. The table stamps each row with the card as it is now."""
+    rows = [{"card_id": card_id, "lang": lang, "writer_note": "",
+             **{k: exp.get(k) or ("" if k != "options" else None) for k in ("meaning", "example", "example2",
+                                                                           "usage_note", "options")}}
+            for lang, exp in explanations.items()]
+    r = requests.post(_url("card_explanations"), headers=_headers("return=minimal"), json=rows, timeout=TIMEOUT)
+    r.raise_for_status()
 
 
 def insert_card(row: dict) -> str:

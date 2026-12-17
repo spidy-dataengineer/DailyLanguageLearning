@@ -233,6 +233,24 @@ def english_wordlist(name: str) -> list:
     return words
 
 
+# --- 한국어기초사전 (Korean cards) --------------------------------------------
+
+_krdict_cache: list[dict] = []
+
+
+def krdict_entries() -> list[dict]:
+    """content/data/krdict.tsv.gz (content/prepare_sources.py --korean): one dict per dictionary entry, in dictionary
+    order. Empty when the file could not be read."""
+    if not _krdict_cache:
+        try:
+            with gzip.open(os.path.join(DATA_DIR, "krdict.tsv.gz"), "rt", encoding="utf-8") as f:
+                head = f.readline().rstrip("\n").split("\t")
+                _krdict_cache.extend(dict(zip(head, line.rstrip("\n").split("\t"))) for line in f)
+        except OSError as e:
+            _log(f"krdict read failed: {e}")
+    return _krdict_cache
+
+
 # --- CC-CEDICT ---------------------------------------------------------------
 
 _cedict_cache: dict[str, list] = {}

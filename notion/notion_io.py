@@ -23,10 +23,11 @@ from notion_client.errors import NotionClientErrorBase
 from notion_client.helpers import collect_paginated_api
 
 from content import sources
-from constants import (CEFR_FILL, EN_SOURCES, HSK_LEVELS, SNS_DAYS, SNS_EN_DB_ID, SNS_TEXT_MAX, SNS_ZH_DB_ID, STYLES,
-                       TARGETS, ZH_SOURCES, kst_today, period_labels)
+from constants import (CEFR_FILL, EN_SOURCES, HSK_LEVELS, KO_KINDS, KO_STYLES, SNS_DAYS, SNS_EN_DB_ID, SNS_TEXT_MAX,
+                       SNS_ZH_DB_ID, STYLES, TARGETS, ZH_SOURCES, kst_today, period_labels)
 from content.dedup import similar_to_any
 from content.card_check import check_card
+from content.explanation_check import check_explanation
 from content.options_check import check_options, option_key
 from db import cards_db
 from notify.notify import notify_write
@@ -169,8 +170,22 @@ def fetch(lang: str) -> None:
                 "starred": cards_db.starred_candidates("zh", [r["expression"] for r in rows if r["expression"]]),
             },
         }
+    elif lang == "ko" and not TARGETS["ko"]:
+        out = {"language": "ko", "today": today, "target_count": 0,
+               "paused": "Korean cards are being made in one bulk fill: skip Korean today."}
+    elif lang == "ko":
+        from content.dedup import ko_candidates  # local, as above
+        rows = cards_db.saved_rows("ko")
+        word_quota, candidates = ko_candidates(rows, seed=kst_today().toordinal())
+        out = {
+            "language": "ko", "today": today, "target_count": TARGETS["ko"], "kinds": KO_KINDS,
+            "word_quota": word_quota, "styles": KO_STYLES,
+            "saved_count": len({r["expression"] for r in rows if r["expression"]}),
+            "level_counts": dict(Counter(r["level"] for r in rows)),
+            "candidates": candidates,
+        }
     else:
-        raise SystemExit("fetch arg must be 'en' or 'zh'")
+        raise SystemExit("fetch arg must be 'en', 'zh' or 'ko'")
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
@@ -193,13 +208,29 @@ def fill(lang: str, total: int, below: int) -> None:
                       "candidates": candidates}, ensure_ascii=False, indent=2))
 
 
+def ko_batch(kind: str, n: int, level: str = "", skip_file: str | None = None) -> None:
+    """Korean candidates for the one-off bulk fill: up to n unused dictionary entries of one kind (and level), less
+    the ones listed in `skip_file` (a JSON array of `word`s the session chose not to make)."""
+    from content.dedup import ko_pool  # local, as in fetch
+    if kind not in ("word", "grammar", "idiom", "proverb"):
+        raise SystemExit("ko-batch kind must be word, grammar, idiom or proverb (conversation has no list)")
+    rows = cards_db.saved_rows("ko")
+    skip = set()
+    if skip_file and os.path.exists(skip_file):
+        with open(skip_file, encoding="utf-8") as f:
+            skip = set(json.load(f))
+    print(json.dumps({"kind": kind, "level": level, "saved_count": len(rows), "skipped": len(skip),
+                      "level_counts": dict(Counter(r["level"] for r in rows)),
+                      "candidates": ko_pool(rows, kind, n, level, skip)}, ensure_ascii=False, indent=2))
+
+
 # --- check mode --------------------------------------------------------------
 
 def check(lang: str, path: str) -> None:
     """Sort candidate expressions (a JSON array of strings or item objects) against the saved rows."""
     from content.dedup import check_candidates
-    if lang not in ("en", "zh"):
-        raise SystemExit("check arg must be 'en' or 'zh'")
+    if lang not in ("en", "zh", "ko"):
+        raise SystemExit("check arg must be 'en', 'zh' or 'ko'")
     with open(path, encoding="utf-8") as f:
         raw = json.load(f)
     cands = [((c.get("expression") if isinstance(c, dict) else c) or "").strip() for c in raw]
@@ -208,6 +239,10 @@ def check(lang: str, path: str) -> None:
     result = check_candidates(cands, saved)
     if lang == "zh":
         result["dictionary"] = {c: sources.cedict_readings(c) for c in cands}
+    if lang == "ko":
+        entries = sources.krdict_entries()
+        result["dictionary"] = {c: [{k: e[k] for k in ("homonym", "kind", "pos", "level", "pron", "ko_def", "en", "zh")}
+                                    for e in entries if e["word"] == c] for c in cands}
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
@@ -433,25 +468,48 @@ def _write_practice(notion: Client, ds: str, sentences: list) -> None:
 
 # --- write mode --------------------------------------------------------------
 
-def write(en_file, zh_file) -> None:
+KO_EXPLAIN = ("en", "zh")  # a Korean card is explained in both (language-quiz docs/language-courses.md 2절)
+
+
+def ko_problem(item: dict, options) -> str | None:
+    """Why a Korean card is refused beyond check_card: it needs its three wrong options (they are on the card and in
+    each explanation) and an English and a Chinese explanation that pass docs/explanation.md's checks."""
+    name = (item.get("expression") or "").strip()
+    if options is None:
+        return f"{name}: 오답 없음 (한국어 카드는 오답과 같이 써야 함)"
+    card = {"expression": name, "example": item.get("example") or "", "example2": item.get("example2") or "",
+            "options": [o[0] for o in options]}
+    for lang in KO_EXPLAIN:
+        exp = (item.get("explanations") or {}).get(lang)
+        if not isinstance(exp, dict):
+            return f"{name}: {lang} 설명 없음"
+        why = check_explanation(exp, card)
+        if why:
+            return f"{lang} 설명 {why}"
+    return None
+
+
+def write(en_file, zh_file, ko_file=None, notify: bool = True) -> None:
     """Each card goes to the database first (its source), then to a Notion backup page linked in card_backups.
 
     A card the database refused is left out entirely and reported. A backup page that failed is only reported:
     the app repo's daily job makes it from the database.
     """
-    notion = _client()
+    # A Korean-only write (the bulk fill) needs no Notion: Korean cards have no Notion database.
+    notion = _client() if any(p and os.path.exists(p) for p in (en_file, zh_file)) else None
     today = kst_today()
-    written = {"en": [], "zh": []}
+    written = {"en": [], "zh": [], "ko": []}
     skipped, db_failed, backup_pending, options_refused, options_warnings = [], [], [], [], []
     cards_refused = []
     processed_inbox = []
-    judgments = {"en": [], "zh": []}  # starred words: is a card the sense the option showed (cards_db.judge_stars)
-    for lang, path, db_env in [("en", en_file, "NOTION_DB_ID_EN"), ("zh", zh_file, "NOTION_DB_ID_ZH")]:
+    judgments = {"en": [], "zh": [], "ko": []}  # starred words: is a card the sense the option showed (cards_db.judge_stars)
+    # Korean cards have no Notion database: the card database is their only copy (2026-12-17).
+    for lang, path, db_env in [("en", en_file, "NOTION_DB_ID_EN"), ("zh", zh_file, "NOTION_DB_ID_ZH"), ("ko", ko_file, None)]:
         if not path or not os.path.exists(path):
             continue
         with open(path, encoding="utf-8") as f:
             items = json.load(f)
-        ds = data_source_id(notion, os.environ[db_env])
+        ds = data_source_id(notion, os.environ[db_env]) if db_env else None
         seen = [r["expression"] for r in cards_db.saved_rows(lang) if r["expression"]]
         used = cards_db.option_uses(lang)
         for item in items:
@@ -481,12 +539,22 @@ def write(en_file, zh_file) -> None:
                 else:
                     for e, _ in options:
                         used[option_key(e)] = used.get(option_key(e), 0) + 1
+            if lang == "ko":
+                problem = ko_problem({**item, "expression": expr}, options)
+                if problem:
+                    cards_refused.append(f"ko: {problem}")
+                    continue
             audio = (native_audio_url(expr, item.get("pronunciation")) or youglish_url(expr, lang)) if lang == "zh" else None
             try:
                 card_id = cards_db.insert_card(cards_db.card_row(item, lang, options, audio, today))
             except requests.RequestException as e:
                 db_failed.append(f"{lang}: {expr} ({e})")
                 continue
+            if lang == "ko":
+                try:
+                    cards_db.insert_explanations(card_id, {k: item["explanations"][k] for k in KO_EXPLAIN})
+                except requests.RequestException as e:
+                    db_failed.append(f"ko: {expr} 설명 ({e}), 카드는 저장됨")
             seen.append(expr)
             written[lang].append(item)
             if item.get("from_star"):
@@ -494,6 +562,8 @@ def write(en_file, zh_file) -> None:
                                         "reason": "made from the starred word"})
             if item.get("inbox_page_id"):
                 processed_inbox.append(item["inbox_page_id"])
+            if not ds:
+                continue
             try:
                 page = notion.pages.create(parent={"type": "data_source_id", "data_source_id": ds},
                                            properties=_properties(item, lang),
@@ -511,10 +581,12 @@ def write(en_file, zh_file) -> None:
             stars_moved[lang] = cards_db.move_stars(lang)
         except requests.RequestException as e:
             stars_failed.append(f"{lang}: {e}")
-    notify_write(written)
+    if notify:
+        notify_write(written)
     if skipped:
         _log(f"skipped {len(skipped)} similar/duplicate: {skipped}")
-    print(json.dumps({"written_en": len(written["en"]), "written_zh": len(written["zh"]), "skipped": skipped,
+    print(json.dumps({"written_en": len(written["en"]), "written_zh": len(written["zh"]),
+                      "written_ko": len(written["ko"]), "skipped": skipped,
                       "cards_refused": cards_refused,
                       "db_failed": db_failed, "backup_pending": backup_pending,
                       "options_refused": options_refused, "options_warnings": options_warnings,
@@ -522,10 +594,10 @@ def write(en_file, zh_file) -> None:
                      ensure_ascii=False, indent=2))
 
 
-def lint(en_file, zh_file) -> None:
+def lint(en_file, zh_file, ko_file=None) -> None:
     """The checks `write` makes (docs/card-quality.md), without writing, so the routine can fix cards first."""
     out = {"cards_refused": [], "options_refused": [], "options_warnings": []}
-    for lang, path in [("en", en_file), ("zh", zh_file)]:
+    for lang, path in [("en", en_file), ("zh", zh_file), ("ko", ko_file)]:
         if not path or not os.path.exists(path):
             continue
         with open(path, encoding="utf-8") as f:
@@ -543,6 +615,10 @@ def lint(en_file, zh_file) -> None:
                 else:
                     for e, _ in item["options"]:
                         used[option_key(e)] = used.get(option_key(e), 0) + 1
+            if lang == "ko":
+                problem = ko_problem(item, item.get("options"))
+                if problem:
+                    out["cards_refused"].append(f"ko: {problem}")
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 

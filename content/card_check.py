@@ -36,6 +36,12 @@ def check_card(item: dict, lang: str) -> str | None:
     example = item.get("example") or ""
     size = example_size(example, lang)
     if not _SHORTEST <= size <= _LONGEST:
-        unit = "자" if lang == "zh" else "단어"
+        unit = {"zh": "자", "ko": "어절"}.get(lang, "단어")
         return f"{name}: 예문이 {size}{unit} ({_SHORTEST}~{_LONGEST}{unit} 밖)"
+    # 빈칸-02 (Korean, 2026-12-17): the example uses the expression conjugated (올라가다 → 올라가요), so the card names the
+    # exact letters the blank and typing questions hide.
+    if lang == "ko":
+        form = (item.get("example_form") or "").strip()
+        if not form or form not in example:
+            return f"{name}: example_form ({form or '없음'}) 이 예문에 그대로 없음"
     return None

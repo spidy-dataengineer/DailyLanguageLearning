@@ -60,7 +60,7 @@ def notify_write(written: dict) -> None:
     if not url:
         _log("no DISCORD_WEBHOOK_URL; skipping notification")
         return
-    if not (written.get("en") or written.get("zh")):
+    if not (written.get("en") or written.get("zh") or written.get("ko")):
         _log("nothing written; skipping notification")
         return
     lines = [f"📚 **오늘의 표현** ({kst_today().isoformat()})"]
@@ -71,6 +71,9 @@ def notify_write(written: dict) -> None:
         lines += ["", "🇨🇳 **中文**"]
         lines += [f"• **{i.get('expression','')}** ({i.get('pronunciation','')}) — {i.get('meaning_ko','')}"
                   for i in written["zh"]]
+    if written.get("ko"):
+        lines += ["", "🇰🇷 **한국어** (외국인 코스, 공개 전)"]
+        lines += [f"• **{i.get('expression','')}** ({i.get('level','')}) — {i.get('meaning_ko','')}" for i in written["ko"]]
     for label, env in [("English", "NOTION_DB_ID_EN"), ("中文", "NOTION_DB_ID_ZH")]:
         db = os.environ.get(env, "")
         if db:

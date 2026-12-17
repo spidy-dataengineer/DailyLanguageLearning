@@ -21,7 +21,7 @@ _NEAR_EXPRESSION = 0.7
 _NEAR_LENGTH_UP = 1.25
 # 오답-08: how many cards one expression may be a wrong option for, before learners learn to skip it (老师 was on 79).
 # Chinese is higher: level 1 has only 300 words to choose from.
-MOST_USES = {"en": 5, "zh": 8}
+MOST_USES = {"en": 5, "zh": 8, "ko": 8}
 
 
 def _plain(s: str) -> str:

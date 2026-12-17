@@ -2,11 +2,12 @@
 
 Modes:
   python daily_notion.py init <en_page_id> <zh_page_id> [inbox_page_id]   # create the 3 databases
-  python daily_notion.py fetch <en|zh>                                    # gather raw material -> JSON on stdout
+  python daily_notion.py fetch <en|zh|ko>                                 # gather raw material -> JSON on stdout
   python daily_notion.py fill <en|zh> <total> <below>                     # material for the one-off fill of short levels
-  python daily_notion.py check <en|zh> <candidates.json>                  # which candidates are already saved
-  python daily_notion.py lint <en_items.json> <zh_items.json>             # write's checks (docs/card-quality.md), no writing
-  python daily_notion.py write <en_items.json> <zh_items.json>            # cards to the database, Notion backup + notify
+  python daily_notion.py check <en|zh|ko> <candidates.json>               # which candidates are already saved
+  python daily_notion.py lint <en_items.json> <zh_items.json> [<ko_items.json>]   # write's checks (docs/card-quality.md), no writing
+  python daily_notion.py write <en_items.json> <zh_items.json> [<ko_items.json>] [--no-notify]  # cards to the database, Notion backup + notify
+  python daily_notion.py ko-batch <word|grammar|idiom|proverb> <n> [<KO1..KO6>] [--skip <skip.json>]  # Korean bulk fill: unused dictionary entries
   python daily_notion.py missing-options <en|zh> <n>                      # cards with no written wrong options yet
   python daily_notion.py add-options <options.json>                       # check + write wrong options to the database
   python daily_notion.py fix-cards <fixes.json> [--dry-run]               # check + rewrite fields of saved cards
@@ -36,8 +37,8 @@ import sys
 
 from constants import REQUIRED_ENV
 from db import cards_db
-from notion.notion_io import (add_options, check, fetch, fill, fix_cards, init, lint, migrate, missing_options,
-                              write)
+from notion.notion_io import (add_options, check, fetch, fill, fix_cards, init, ko_batch, lint, migrate,
+                              missing_options, write)
 from srs.review import review
 from srs.stats import stats
 
@@ -70,7 +71,7 @@ def main(argv) -> None:
         init(argv[2], argv[3], argv[4] if len(argv) > 4 else None)
     elif cmd == "fetch":
         if len(argv) < 3:
-            raise SystemExit("usage: daily_notion.py fetch <en|zh>")
+            raise SystemExit("usage: daily_notion.py fetch <en|zh|ko>")
         fetch(argv[2])
     elif cmd == "fill":
         if len(argv) < 5:
@@ -78,7 +79,7 @@ def main(argv) -> None:
         fill(argv[2], int(argv[3]), int(argv[4]))
     elif cmd == "check":
         if len(argv) < 4:
-            raise SystemExit("usage: daily_notion.py check <en|zh> <candidates.json>")
+            raise SystemExit("usage: daily_notion.py check <en|zh|ko> <candidates.json>")
         check(argv[2], argv[3])
     elif cmd == "check-env":
         check_env()
@@ -106,9 +107,16 @@ def main(argv) -> None:
     elif cmd == "stats":
         stats()
     elif cmd == "lint":
-        lint(argv[2] if len(argv) > 2 else None, argv[3] if len(argv) > 3 else None)
+        lint(*[argv[i] if len(argv) > i else None for i in (2, 3, 4)])
     elif cmd == "write":
-        write(argv[2] if len(argv) > 2 else None, argv[3] if len(argv) > 3 else None)
+        files = [a for a in argv[2:] if not a.startswith("--")]
+        write(*[files[i] if len(files) > i else None for i in (0, 1, 2)], notify="--no-notify" not in argv)
+    elif cmd == "ko-batch":
+        if len(argv) < 4:
+            raise SystemExit("usage: daily_notion.py ko-batch <word|grammar|idiom|proverb> <n> [<KO1..KO6>] [--skip <skip.json>]")
+        skip_file = argv[argv.index("--skip") + 1] if "--skip" in argv[:-1] else None
+        rest = [a for a in argv[4:] if a != "--skip" and a != skip_file]
+        ko_batch(argv[2], int(argv[3]), rest[0] if rest else "", skip_file)
     else:
         raise SystemExit(f"unknown command: {cmd}")
 

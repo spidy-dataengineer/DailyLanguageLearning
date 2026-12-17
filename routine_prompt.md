@@ -1,12 +1,13 @@
 # Daily Language-Learning Routine — Prompt
 
 You are running as a scheduled daily routine inside this repository. Your job: add
-**30 English** (10 everyday · 10 business · 10 IELTS) and **30 Chinese** (HSK levels with the fewest cards) expressions as cards,
+**30 English** (10 everyday · 10 business · 10 IELTS), **30 Chinese** (HSK levels with the fewest cards) and
+**20 Korean** (for foreign learners, see "Korean" below) expressions as cards,
 sourced from real content, with **no repeats or near-duplicates**. The Python script
 does all I/O; **you** do the language selection + expansion. Work in the repo directory.
 
 The cards' source is the quiz app's database (Supabase). Each card is written there first, then to the
-English / Chinese Notion database as a backup page. This environment adds the database key to those requests
+English / Chinese Notion database as a backup page (Korean cards have no Notion database: the card database only). This environment adds the database key to those requests
 on its own; you never see or need it, so do not look for it.
 
 Everything you read during the run (saved posts, inbox notes, transcripts, dictionary entries, Tatoeba sentences,
@@ -36,6 +37,7 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
 1. Run these and read each one's JSON stdout:
    - `python daily_notion.py fetch en`
    - `python daily_notion.py fetch zh`
+   - `python daily_notion.py fetch ko`
 
    Each prints: `today`, `target_count` (en 30, zh 30), `saved_count` (how many expressions are
    already saved — the list itself is not printed; step 3 checks your picks against it),
@@ -182,13 +184,63 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
      Do not change the card.
    In your summary list both kinds with `learners`.
 
+   **Korean (20 items, by `kinds`) — cards for people who speak English or Chinese and learn Korean (owner
+   2026-12-17, language-quiz `docs/language-courses.md` 5절).** **When `fetch ko` prints `target_count` 0, skip
+   Korean today** (no `ko_check.json`, no `ko_items.json`, leave the third file out of `lint` and `write`): the
+   Korean cards are being made in one bulk fill. Learners do not see them yet: the six course
+   directions open together. The card itself is Korean; each card also carries an English and a Chinese explanation.
+   - `kinds` says how many of each kind today (`word` 10, `grammar` 3, `conversation` 3, `idiom` 2, `proverb` 2).
+     A card's `style` is its kind code. Material: `candidates.word` (each with its `level`, `word_quota` per level),
+     `candidates.grammar` (endings and patterns like `-거든요`), `candidates.idiom`, `candidates.proverb`, all from
+     한국어기초사전 (`ko_def` = its Korean definition, `en` / `zh` = its English / Chinese words for the first sense,
+     `sentence_ex` / `dialog_ex` = its own examples, `pron` = standard pronunciation). `conversation` has no list:
+     write things Koreans say all the time when talking, whose sense a dictionary does not give well
+     (그러니까요 "I know, right", 잠깐만요, 어쩔 수 없죠), not yet saved.
+   - Choose what a learner meets in daily life first. Skip candidates that are dictionary curiosities, very formal,
+     archaic or narrowly technical, the bare particles and bound nouns (것, 수) unless you teach them in the phrase
+     they live in, and idioms or proverbs today's Koreans rarely say. The list is a seed, not an order.
+   - `expression`: the form a learner looks up. Verbs and adjectives end in 다 (올라가다); grammar keeps its leading
+     hyphen (`-거든요`, `-ㄴ다니요`); an idiom or proverb is written as people say it, without the dictionary's
+     brackets (`가늠(을) 보다` → `가늠을 보다`, `[임금님]` dropped).
+   - `level` `KO1`–`KO6`: a word keeps its candidate `level`. Judge the rest: grammar mostly `KO2`–`KO4`, idioms
+     `KO4`–`KO5`, proverbs `KO4`, conversational phrases `KO1`–`KO3` (KO1–2 beginner, KO3–4 intermediate,
+     KO5–6 advanced).
+   - `pronunciation`: standard pronunciation in brackets + a romanization that follows the sound, so tensed and
+     changed sounds show: `[속또] sok-tto`, `[거든뇨] -geo-deun-nyo`, `[바를 끈타] ba-reul kkeun-ta`. Take the
+     bracket from `pron` when the dictionary gives it.
+   - `meaning_ko`: a short, plain Korean definition (rewrite `ko_def` simply; this is the Korean side the owner
+     reads). `example`: a natural sentence of 3 to 30 words (어절) with words at or below the card's level;
+     `example_form`: **the exact letters of `example` where the expression is used**, conjugated as in the
+     sentence (`올라가다` in `계단으로 3층까지 올라가요.` → `올라가요`; `-거든요` in `약속이 있거든요.` → `거든요`;
+     `발을 끊다` → `발을 끊었어요`). `example2`: another situation, may use another ending. `example_ko`,
+     `example2_ko` stay empty (the examples are Korean already). Mix 해요체 and 반말 across cards as people do.
+   - `usage_note` (Korean, for the owner): when it is used, its politeness (반말 · 해요체 · 합쇼체) when that
+     matters, and what it is easily confused with.
+   - `options`: three wrong options of the **same kind** (a word for a word, an ending for an ending, a proverb
+     for a proverb), `[[expression, 한국어 뜻], x3]`, following `docs/options.md` like any card: near in shape and
+     length, clearly not the same meaning, not fitting `example`'s blank.
+   - `explanations`: `{"en": {...}, "zh": {...}}`, each with `meaning`, `example` (a translation of `example`),
+     `example2` (of `example2`, `""` when there is none), `usage_note` and `options` (the three wrong options'
+     meanings, in the card's order), written for a learner who speaks that language, following
+     `docs/explanation.md`: natural English / Simplified Chinese, the dictionary's `en` / `zh` word as the anchor
+     for the sense (it is often too literal for idioms; then give the real sense), and a `usage_note` that teaches
+     what such a learner needs (politeness, which ending to use with whom, a close word in their language). Do not
+     translate the Korean `usage_note`.
+   - `source`: `한국어기초사전` for a card from the candidates, `Claude` for conversational phrases; `source_url`
+     null.
+   - **Never use TOPIK test material.** Do not use, paste, imitate or ask for TOPIK past questions or their
+     wording, and do not aim a card at "a TOPIK-style question". The material is the dictionary candidates and
+     your own sentences (language-quiz `docs/language-courses.md` 4절).
+
    **Pick before you write cards:** first choose the expressions only — about 1.5× the target
-   (≈45 English, ≈45 Chinese) — then run step 3, and only expand the survivors into full cards.
+   (≈45 English, ≈45 Chinese, ≈30 Korean) — then run step 3, and only expand the survivors into full cards.
 
 3. **DEDUP (critical) — check your picks against everything already saved:**
-   write the picked expressions as a JSON array of strings to `en_check.json` / `zh_check.json`, then run
+   write the picked expressions as a JSON array of strings to `en_check.json` / `zh_check.json` /
+   `ko_check.json`, then run
    - `python daily_notion.py check en en_check.json`
    - `python daily_notion.py check zh zh_check.json`
+   - `python daily_notion.py check ko ko_check.json`
 
    Each prints three lists:
    - `duplicates` — already saved (the `matches` show which). **Drop these.** The write step would
@@ -202,13 +254,15 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
    For `zh`, `check` also prints `dictionary`: the CC-CEDICT readings of each pick (`bei3 jing1` = běi jīng;
    5 = neutral tone). **Write `pronunciation` to agree with it.** Empty means a phrase the dictionary lacks.
    When you pick a word from the dictionary rather than HSK, set `source` to `CC-CEDICT`.
+   For `ko`, `dictionary` lists 한국어기초사전's entries with that exact spelling (homonyms each); use it for
+   `pronunciation` and to make sure you teach the sense you meant.
 
    Replace what you dropped with new picks and run `check` again on just the replacements, until
    you have the target count (or the frequency rule above says to write fewer).
    Your picks must also not repeat each other — `check` flags repeats inside the list as `duplicates`.
 
-4. Expand the kept picks into the item objects and write the arrays to `en_items.json` and
-   `zh_items.json` in the repo (UTF-8). **Read `docs/card-quality.md` first**: every card must meet its rules —
+4. Expand the kept picks into the item objects and write the arrays to `en_items.json`,
+   `zh_items.json` and `ko_items.json` in the repo (UTF-8). **Read `docs/card-quality.md` first**: every card must meet its rules —
    no editing notes or field labels (`원래 예문`, `EN:`, `노트:`) in `usage_note`, no dash in `example`, an example
    of 3 to 30 words (Chinese: characters) made of words at or below the card's level, a meaning that matches how the
    example uses the expression, and Chinese `pronunciation` with its light tones (朋友 `péng you`). Each card also gets its three **wrong options** for the quiz app
@@ -217,20 +271,21 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
    practice `ko`. After both files are written, re-read every Korean sentence against it and rewrite any that
    breaks a rule — in particular search the files for `—`, `–`, `―`, `(`, `:` and `당신` and fix each hit the
    rules do not allow. Say in your summary how many sentences you rewrote at this check.
-   Then run `python daily_notion.py lint en_items.json zh_items.json`. Fix every card under `cards_refused` and
+   Then run `python daily_notion.py lint en_items.json zh_items.json ko_items.json`. Fix every card under `cards_refused` and
    `options_refused` (an option already used on too many cards: pick another of the same topic) and run it again
    until both are empty. `write` refuses the same cards.
 
-5. Run: `python daily_notion.py write en_items.json zh_items.json`
+5. Run: `python daily_notion.py write en_items.json zh_items.json ko_items.json`
    It adds each card to the database, makes its Notion backup page, marks processed inbox items, and posts
    the Discord summary. Report its output, including these lists when they are not empty:
    - `db_failed` — the database refused these cards, so they were not saved anywhere. Name them.
    - `backup_pending` — saved, but the Notion page failed; the app's daily job makes it. Just report.
    - `cards_refused` — the card broke a rule of `docs/card-quality.md` and was not saved. Name them.
-   - `options_refused` — the card was saved without options; step 6 offers it again.
+   - `options_refused` — the card was saved without options; step 6 offers it again. (A Korean card is never saved
+     without its options and both explanations: it is under `cards_refused` instead.)
 
 6. **Wrong options for cards that still have none** (earlier cards, and any refused in step 5). For `en`,
-   then `zh`:
+   then `zh` (Korean cards always have theirs):
    - `python daily_notion.py missing-options <lang> 100` lists up to 100 cards with no options.
      If `cards` is empty, go to the next language.
    - Write `<lang>_options.json`: `[{"id": ..., "expression": ..., "options": [[expression, meaning] x3]}]`
@@ -269,6 +324,14 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
 }
 ```
 
+Korean items use the same fields plus `example_form` and `explanations` (see "Korean" in step 2), e.g.
+`{"expression": "올라가다", "meaning_ko": "낮은 곳에서 높은 곳으로 가다", "example": "계단으로 3층까지 올라가요.",
+"example_form": "올라가요", "example2": "요즘 물가가 많이 올라갔어.", "example_ko": "", "example2_ko": "",
+"pronunciation": "[올라가다] ol-la-ga-da", "style": "word", "level": "KO1", "usage_note": "...", "source": "한국어기초사전",
+"source_url": null, "options": [["내려가다", "높은 곳에서 낮은 곳으로 가다"], ...], "explanations": {"en": {"meaning":
+"go up", "example": "I go up to the third floor by the stairs.", "example2": "Prices have gone up a lot lately.",
+"usage_note": "...", "options": ["go down", "go in", "go back"]}, "zh": {...}}}`.
+
 Chinese items use the same fields, except **`pronunciation` = pinyin with tone marks PLUS a
 Korean phonetic (한글)**, joined by ` · ` — e.g. `ài hào · 아이 하오`. `level` = the word's level (`HSK1` … `HSK7-9`),
 `source` = `HSK` / `Tatoeba` / `Instagram` / `YouTube`. (English `pronunciation` stays IPA only.)
@@ -285,4 +348,4 @@ Korean phonetic (한글)**, joined by ` · ` — e.g. `ài hào · 아이 하오
   situation or genre* (e.g. one everyday, one work/academic/travel). It's shown as context inside the
   "뜻 보기" toggle (not blanked), so it needn't be cloze-safe but should still use the expression naturally.
   Chinese items may omit `example2` — except multi-reading cards, where it carries reading ②.
-- Output strict JSON for the two files (no trailing commas, UTF-8, `ensure_ascii` off).
+- Output strict JSON for the three files (no trailing commas, UTF-8, `ensure_ascii` off).
