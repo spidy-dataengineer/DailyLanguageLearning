@@ -23,7 +23,7 @@ from notion_client.errors import NotionClientErrorBase
 from notion_client.helpers import collect_paginated_api
 
 from content import sources
-from constants import (CEFR_FILL, EN_SOURCES, HSK_LEVELS, KO_KINDS, KO_STYLES, SNS_DAYS, SNS_EN_DB_ID, SNS_TEXT_MAX,
+from constants import (CEFR_FILL, EN_SOURCES, HSK_LEVELS, KO_STYLES, SNS_DAYS, SNS_EN_DB_ID, SNS_TEXT_MAX,
                        SNS_ZH_DB_ID, STYLES, TARGETS, ZH_SOURCES, kst_today, period_labels)
 from content.dedup import similar_to_any
 from content.card_check import check_card
@@ -176,9 +176,9 @@ def fetch(lang: str) -> None:
     elif lang == "ko":
         from content.dedup import ko_candidates  # local, as above
         rows = cards_db.saved_rows("ko")
-        word_quota, candidates = ko_candidates(rows, seed=kst_today().toordinal())
+        kinds, word_quota, candidates = ko_candidates(rows, seed=kst_today().toordinal())
         out = {
-            "language": "ko", "today": today, "target_count": TARGETS["ko"], "kinds": KO_KINDS,
+            "language": "ko", "today": today, "target_count": TARGETS["ko"], "kinds": kinds,
             "word_quota": word_quota, "styles": KO_STYLES,
             "saved_count": len({r["expression"] for r in rows if r["expression"]}),
             "level_counts": dict(Counter(r["level"] for r in rows)),
@@ -208,9 +208,9 @@ def fill(lang: str, total: int, below: int) -> None:
                       "candidates": candidates}, ensure_ascii=False, indent=2))
 
 
-def ko_batch(kind: str, n: int, level: str = "", skip_file: str | None = None) -> None:
+def ko_batch(kind: str, n: int, level: str = "", skip_file: str | None = None, part: tuple[int, int] = (1, 1)) -> None:
     """Korean candidates for the one-off bulk fill: up to n unused dictionary entries of one kind (and level), less
-    the ones listed in `skip_file` (a JSON array of `word`s the session chose not to make)."""
+    the ones listed in `skip_file` (a JSON array of `word`s the session chose not to make), in `part` (i, k) of k."""
     from content.dedup import ko_pool  # local, as in fetch
     if kind not in ("word", "grammar", "idiom", "proverb"):
         raise SystemExit("ko-batch kind must be word, grammar, idiom or proverb (conversation has no list)")
@@ -219,9 +219,15 @@ def ko_batch(kind: str, n: int, level: str = "", skip_file: str | None = None) -
     if skip_file and os.path.exists(skip_file):
         with open(skip_file, encoding="utf-8") as f:
             skip = set(json.load(f))
-    print(json.dumps({"kind": kind, "level": level, "saved_count": len(rows), "skipped": len(skip),
+    print(json.dumps({"kind": kind, "level": level, "part": f"{part[0]}/{part[1]}", "saved_count": len(rows), "skipped": len(skip),
                       "level_counts": dict(Counter(r["level"] for r in rows)),
-                      "candidates": ko_pool(rows, kind, n, level, skip)}, ensure_ascii=False, indent=2))
+                      "candidates": ko_pool(rows, kind, n, level, skip, part)}, ensure_ascii=False, indent=2))
+
+
+def ko_options(kind: str, level: str = "", n: int = 80) -> None:
+    """Korean wrong options still under the limit, least used first (cards_db.option_pool)."""
+    print(json.dumps({"kind": kind, "level": level, "options": cards_db.option_pool(kind, level, n)},
+                     ensure_ascii=False, indent=2))
 
 
 # --- check mode --------------------------------------------------------------

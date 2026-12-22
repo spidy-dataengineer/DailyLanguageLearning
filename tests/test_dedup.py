@@ -53,3 +53,26 @@ def test_check_candidates_chinese_shares_characters():
     assert out["duplicates"] == []
     assert out["check_meaning"] == [{"candidate": "爱好", "related": ["我的爱好"]}]
     assert out["clear"] == ["图书馆"]
+
+
+def test_similar_korean_only_the_same_spelling():
+    # Korean words are 2-4 syllables: one syllable apart is another word, and a word is not the idiom built on it
+    assert not similar("대답하다", "대하다")
+    assert not similar("강아지", "강아지풀")
+    assert not similar("떨어지다", "간이 떨어지다")
+    # the same spelling, spaced or with the dictionary's ( ) and [ ] marks, is a repeat
+    assert similar("가만두다", "가만 두다")
+    assert similar("간(이) 떨어지다", "간이 떨어지다")
+    assert similar("가려운 곳을[데를] 긁어 주다", "가려운 곳을 긁어 주다")
+    # the ( ) part may be left out: a card saved without it is the same entry (12-19, idiom lane saw them come back)
+    assert similar("눈 뜨고(는) 못 보다", "눈 뜨고 못 보다")
+    assert similar("눈 뜨고(는) 못 보다", "눈 뜨고는 못 보다")
+    assert not similar("손(을) 놓다", "손을 떼다")
+
+
+def test_check_candidates_korean_lists_spellings_inside_each_other():
+    out = check_candidates(["-냐니까는", "그러게", "대답하다"], ["-냐니까", "그러게요", "대하다", "가다"])
+    assert out["duplicates"] == []
+    assert out["check_meaning"] == [{"candidate": "-냐니까는", "related": ["-냐니까"]},
+                                    {"candidate": "그러게", "related": ["그러게요"]}]
+    assert out["clear"] == ["대답하다"]

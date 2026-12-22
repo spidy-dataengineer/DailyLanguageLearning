@@ -7,7 +7,8 @@ Modes:
   python daily_notion.py check <en|zh|ko> <candidates.json>               # which candidates are already saved
   python daily_notion.py lint <en_items.json> <zh_items.json> [<ko_items.json>]   # write's checks (docs/card-quality.md), no writing
   python daily_notion.py write <en_items.json> <zh_items.json> [<ko_items.json>] [--no-notify]  # cards to the database, Notion backup + notify
-  python daily_notion.py ko-batch <word|grammar|idiom|proverb> <n> [<KO1..KO6>] [--skip <skip.json>]  # Korean bulk fill: unused dictionary entries
+  python daily_notion.py ko-batch <word|grammar|idiom|proverb> <n> [<KO1..KO6>] [--skip <skip.json>] [--part <i>/<k>]  # Korean bulk fill: unused dictionary entries
+  python daily_notion.py ko-options <kind> [<KO1..KO6>] [<n>]  # Korean wrong options still under the 8-card limit, least used first
   python daily_notion.py missing-options <en|zh> <n>                      # cards with no written wrong options yet
   python daily_notion.py add-options <options.json>                       # check + write wrong options to the database
   python daily_notion.py fix-cards <fixes.json> [--dry-run]               # check + rewrite fields of saved cards
@@ -37,7 +38,7 @@ import sys
 
 from constants import REQUIRED_ENV
 from db import cards_db
-from notion.notion_io import (add_options, check, fetch, fill, fix_cards, init, ko_batch, lint, migrate,
+from notion.notion_io import (add_options, check, fetch, fill, fix_cards, init, ko_batch, ko_options, lint, migrate,
                               missing_options, write)
 from srs.review import review
 from srs.stats import stats
@@ -113,10 +114,18 @@ def main(argv) -> None:
         write(*[files[i] if len(files) > i else None for i in (0, 1, 2)], notify="--no-notify" not in argv)
     elif cmd == "ko-batch":
         if len(argv) < 4:
-            raise SystemExit("usage: daily_notion.py ko-batch <word|grammar|idiom|proverb> <n> [<KO1..KO6>] [--skip <skip.json>]")
+            raise SystemExit("usage: daily_notion.py ko-batch <word|grammar|idiom|proverb> <n> [<KO1..KO6>] [--skip <skip.json>] [--part <i>/<k>]")
         skip_file = argv[argv.index("--skip") + 1] if "--skip" in argv[:-1] else None
-        rest = [a for a in argv[4:] if a != "--skip" and a != skip_file]
-        ko_batch(argv[2], int(argv[3]), rest[0] if rest else "", skip_file)
+        part = argv[argv.index("--part") + 1] if "--part" in argv[:-1] else "1/1"
+        rest = [a for a in argv[4:] if a not in ("--skip", skip_file, "--part", part)]
+        ko_batch(argv[2], int(argv[3]), rest[0] if rest else "", skip_file, tuple(int(x) for x in part.split("/")))
+    elif cmd == "ko-options":
+        if len(argv) < 3:
+            raise SystemExit("usage: daily_notion.py ko-options <word|grammar|conversation|idiom|proverb> [<KO1..KO6>] [<n>]")
+        rest = argv[3:]
+        level = next((a for a in rest if a.startswith("KO")), "")
+        n = next((int(a) for a in rest if a.isdigit()), 80)
+        ko_options(argv[2], level, n)
     else:
         raise SystemExit(f"unknown command: {cmd}")
 

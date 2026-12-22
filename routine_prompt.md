@@ -187,18 +187,30 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
    **Korean (20 items, by `kinds`) — cards for people who speak English or Chinese and learn Korean (owner
    2026-12-17, language-quiz `docs/language-courses.md` 5절).** **When `fetch ko` prints `target_count` 0, skip
    Korean today** (no `ko_check.json`, no `ko_items.json`, leave the third file out of `lint` and `write`): the
-   Korean cards are being made in one bulk fill. Learners do not see them yet: the six course
+   owner paused the Korean cards. Learners do not see them yet: the six course
    directions open together. The card itself is Korean; each card also carries an English and a Chinese explanation.
-   - `kinds` says how many of each kind today (`word` 10, `grammar` 3, `conversation` 3, `idiom` 2, `proverb` 2).
+   - `kinds` says how many of each kind today (normally `word` 10, `grammar` 3, `conversation` 3, `idiom` 2,
+     `proverb` 2; a kind whose list has run out is 0 and its slots go to `word`).
      A card's `style` is its kind code. Material: `candidates.word` (each with its `level`, `word_quota` per level),
      `candidates.grammar` (endings and patterns like `-거든요`), `candidates.idiom`, `candidates.proverb`, all from
      한국어기초사전 (`ko_def` = its Korean definition, `en` / `zh` = its English / Chinese words for the first sense,
      `sentence_ex` / `dialog_ex` = its own examples, `pron` = standard pronunciation). `conversation` has no list:
      write things Koreans say all the time when talking, whose sense a dictionary does not give well
      (그러니까요 "I know, right", 잠깐만요, 어쩔 수 없죠), not yet saved.
+     A kind at 0 or with an empty list gets no cards today; do not write ones from memory instead (the bulk fill
+     made or deliberately skipped every listed entry by 2026-12-20). Once KO1–KO4 ran out, the words come from
+     `KO6` (owner 2026-12-21), which has no frequency rank: take the ones a learner meets in daily talk, news or work
+     (바삭, 시리다, 옷깃, 헛소리) and skip literary, old or narrow ones (잔광, 출행), even if the day ends short.
    - Choose what a learner meets in daily life first. Skip candidates that are dictionary curiosities, very formal,
      archaic or narrowly technical, the bare particles and bound nouns (것, 수) unless you teach them in the phrase
      they live in, and idioms or proverbs today's Koreans rarely say. The list is a seed, not an order.
+     Counters that follow a number (명, 권, 마리, 켤레, 송이) are learner words, not bound nouns to skip: a word card with
+     a counting example (책 세 권). "The meaning is plain from its parts" (소설책, 수리비) is not a reason to skip, and a
+     word is too old only when Koreans today hardly say it (다방, not 탤런트). When a spelling has several senses, the
+     card takes the most common one (이르다 "arrive" / "early"). (12-20, from the bulk fill.)
+   - Skip an expression built on a word that demeans disabled people or a group (벙어리, 장님, 귀머거리, 절름발이:
+     `꿀 먹은 벙어리`), and never use one as a wrong option or in an example; put-downs of women, regions or other
+     groups too (`암탉이 울면 집안이 망한다`). A plain word for someone's situation (유부녀, 기혼자) is not a put-down.
    - `expression`: the form a learner looks up. Verbs and adjectives end in 다 (올라가다); grammar keeps its leading
      hyphen (`-거든요`, `-ㄴ다니요`); an idiom or proverb is written as people say it, without the dictionary's
      brackets (`가늠(을) 보다` → `가늠을 보다`, `[임금님]` dropped).
@@ -207,18 +219,34 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
      KO5–6 advanced).
    - `pronunciation`: standard pronunciation in brackets + a romanization that follows the sound, so tensed and
      changed sounds show: `[속또] sok-tto`, `[거든뇨] -geo-deun-nyo`, `[바를 끈타] ba-reul kkeun-ta`. Take the
-     bracket from `pron` when the dictionary gives it.
+     bracket from `pron` when the dictionary gives it. A final consonant is romanized as it sounds: 넵 `nep`,
+     not `neb`. Leave out the dictionary's long-vowel mark `ː` (`[검색]`, not `[검ː색]`).
    - `meaning_ko`: a short, plain Korean definition (rewrite `ko_def` simply; this is the Korean side the owner
-     reads). `example`: a natural sentence of 3 to 30 words (어절) with words at or below the card's level;
+     reads). Read it once as a native speaker: it must be grammatical (not `수나 양이 보통보다 넘다`) and must not
+     lean on a word as plain as the card or on its own opposite (`크다` is not `보통보다 많다`; `빠르다` is not
+     `속도가 세다`). The same goes for the wrong options' 뜻. (12-19, from Claude's read of the 100 test cards.)
+     No comma in `meaning_ko`: the length rule reads only the part before the first comma.
+     `example`: a natural sentence of 3 to 30 words (어절) with words at or below the card's level;
      `example_form`: **the exact letters of `example` where the expression is used**, conjugated as in the
      sentence (`올라가다` in `계단으로 3층까지 올라가요.` → `올라가요`; `-거든요` in `약속이 있거든요.` → `거든요`;
      `발을 끊다` → `발을 끊었어요`). `example2`: another situation, may use another ending. `example_ko`,
      `example2_ko` stay empty (the examples are Korean already). Mix 해요체 and 반말 across cards as people do.
+     The example shows the situation the expression really lives in: an answer form like `-고말고요` comes after
+     the question it answers (`도와주실 수 있어요? 그럼요, 도와 드리고말고요.`), and the sentence's parts must
+     fit together (not `감기에 걸려서 속이 안 좋아요`). A linking word (그러자, 그래서) starts its own clause, so the
+     example does not link twice (`내가 손을 흔들었어요. 그러자 아이도…`, not `손을 흔들자 그러자…`).
    - `usage_note` (Korean, for the owner): when it is used, its politeness (반말 · 해요체 · 합쇼체) when that
-     matters, and what it is easily confused with.
+     matters, and what it is easily confused with. Write only what a native speaker would agree with; leave out
+     shaky claims about feeling or strength (`... 보다 더 오래 가는 느낌`).
    - `options`: three wrong options of the **same kind** (a word for a word, an ending for an ending, a proverb
      for a proverb), `[[expression, 한국어 뜻], x3]`, following `docs/options.md` like any card: near in shape and
-     length, clearly not the same meaning, not fitting `example`'s blank.
+     length, clearly not the same meaning, not fitting `example`'s blank. When `lint` refuses a length, choose
+     another wrong option; never stretch a 뜻 with extra modifiers to reach the length (오답-01).
+     **They must be tempting: the same topic as the answer** (`docs/options.md` 3), so only a learner who knows the
+     answer's meaning rules them out (충전 → 결제·송금·환전; 진료소 → 보건소·약국·응급실), not random words of the same
+     part of speech (충전 → 고깃집·비탈길·반려묘; the bulk fill made this mistake, 12-20). An option need not be a saved
+     card: any real word of the level, with its own short 뜻. Put each into `example`'s blank: if it fits, change the
+     option or make the example say more.
    - `explanations`: `{"en": {...}, "zh": {...}}`, each with `meaning`, `example` (a translation of `example`),
      `example2` (of `example2`, `""` when there is none), `usage_note` and `options` (the three wrong options'
      meanings, in the card's order), written for a learner who speaks that language, following

@@ -4,18 +4,20 @@ import datetime as dt
 STYLES = ["everyday", "business", "ielts", "academic", "travel", "slang", "idiom"]
 EN_SOURCES = ["BBC", "Luke's", "Claude", "Merriam-Webster", "Tatoeba", "TSL", "NAWL", "Octanove", "Instagram", "YouTube"]
 ZH_SOURCES = ["HSK", "CC-CEDICT", "Tatoeba", "Instagram", "YouTube"]
-# ko 0 = the daily Korean cards are paused while the one-off bulk fill runs (owner 2026-12-17 "한번 일단 쭉 다 만들고
-# 싶은데 그걸 회사 계정으로"; language-quiz docs/language-courses-2026-12-17/handoff-korean-cards.md). Set it to 20 after.
-TARGETS = {"en": 30, "zh": 30, "ko": 0}
-KO_DAILY = 20  # the day's Korean cards once the fill is done (the split below adds up to this)
+# ko 0 = the daily Korean cards paused (2026-12-17 to 12-20, while the one-off bulk fill ran: language-quiz
+# docs/language-courses-2026-12-17/handoff-korean-cards.md). Back on 2026-12-21 (owner "매일 한국어 카드도 켜주고").
+KO_DAILY = 20  # the day's Korean cards (the split below adds up to this)
+TARGETS = {"en": 30, "zh": 30, "ko": KO_DAILY}
 # Korean cards for the foreign-learner courses (2026-12-17, owner "1부터 하고"): kept from learners until the six
 # directions open together (language-quiz supabase/2026-12-17-korean-cards.sql). The day's kinds (language-quiz
 # docs/language-courses.md 5절); slang waits for its material (saved posts, 우리말샘).
 KO_KINDS = {"word": 10, "grammar": 3, "conversation": 3, "idiom": 2, "proverb": 2}
 KO_LEVELS = ["KO1", "KO2", "KO3", "KO4", "KO5", "KO6"]
 KO_STYLES = ["word", "grammar", "conversation", "slang", "idiom", "proverb"]  # a Korean card's kind, in cards.style
-KO_FILL_LEVELS = 2  # the day's words come from the levels of KO1–KO4 with the fewest cards
-KO_WORD_LEVELS = KO_LEVELS[:4]  # KO5/KO6 words wait: KO6 holds 36,043 rare words with no frequency to rank them by
+KO_FILL_LEVELS = 2  # the day's words come from the levels of KO1–KO4 with the fewest cards (and entries left)
+# Once KO1–KO4 run out (the 2026-12-20 bulk fill), the words come from KO6 (36,043 words with no frequency to rank them
+# by; owner 2026-12-21 "KO6 낱말도 쓰기"). KO5 was made in full by the fill.
+KO_WORD_LEVELS = KO_LEVELS[:4]
 SIM_THRESHOLD = 0.85
 # The 2025 HSK syllabus lists by file number (drkameleon `newest`: 7 = the 7–9 band) and the card level each gives.
 HSK_LEVELS = {1: "HSK1", 2: "HSK2", 3: "HSK3", 4: "HSK4", 5: "HSK5", 6: "HSK6", 7: "HSK7-9"}

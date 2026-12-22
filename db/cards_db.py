@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import random
 import re
 
 import requests
 
 from constants import KO_STYLES, STYLES, SUPABASE_URL
-from content.options_check import option_key
+from content.options_check import MOST_USES, option_key
 
 PAGE = 1000
 TIMEOUT = 30
@@ -132,6 +133,19 @@ def option_uses(lang: str) -> dict[str, int]:
         for expression, _ in r["options"]:
             counts[option_key(expression)] = counts.get(option_key(expression), 0) + 1
     return counts
+
+
+def option_pool(kind: str, level: str = "", n: int = 80) -> list[dict]:
+    """Saved Korean cards of one kind (and level) that can still be a wrong option (under the limit), least used first:
+    the bulk fill takes options from them once the common ones are used up (12-19). Cards used equally often come in a
+    new mixed order each call, so lanes running side by side do not all take the same first ones."""
+    uses = option_uses("ko")
+    rows = _get_all("cards", {"select": "expression,meaning_ko,level", "lang": "eq.ko", "style": f"eq.{kind}",
+                              "archived_at": "is.null", "order": "id"})
+    pool = [{"expression": r["expression"], "meaning_ko": r["meaning_ko"], "level": r["level"],
+             "uses": uses.get(option_key(r["expression"]), 0)} for r in rows if not level or r["level"] == level]
+    random.shuffle(pool)
+    return sorted((p for p in pool if p["uses"] < MOST_USES["ko"]), key=lambda p: p["uses"])[:n]
 
 
 def cards_by_id(ids: list[str]) -> dict[str, dict]:
@@ -270,7 +284,7 @@ def cards_full(ids: list[str]) -> dict[str, dict]:
     """The cards in use with every field fix-cards may change, by id."""
     if not ids:
         return {}
-    rows = _get_all("cards", {"select": "id,lang,level,style,expression,updated_at," + ",".join(FIX_FIELDS),
+    rows = _get_all("cards", {"select": "id,lang,level,style,expression,updated_at,example_form," + ",".join(FIX_FIELDS),
                               "id": f"in.({','.join(ids)})", "archived_at": "is.null"})
     return {c["id"]: c for c in rows}
 

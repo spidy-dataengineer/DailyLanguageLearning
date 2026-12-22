@@ -31,12 +31,43 @@ def test_words_come_from_the_two_emptiest_levels_most_frequent_first(monkeypatch
     monkeypatch.setattr(sources, "krdict_entries", lambda: entries)
     saved = [{"expression": "가다", "level": "KO1"}, {"expression": "속도", "level": "KO4"},
              {"expression": "해결", "level": "KO3"}, {"expression": "-는데요", "level": "KO2"}]
-    quota, candidates = dedup.ko_candidates(saved, seed=1)
+    kinds, quota, candidates = dedup.ko_candidates(saved, seed=1)
     # KO2 has 1 card, KO1 / KO3 / KO4 have 1 each: ties go to the lower level, so KO1 then KO2.
-    assert quota == {"KO1": 5, "KO2": 5}
+    assert quota == {"KO1": 7, "KO2": 7}
     assert [w["word"] for w in candidates["word"]] == ["가게", "가방", "감기", "휴대폰"]
     assert [g["word"] for g in candidates["grammar"]] == ["-거든요"]
     assert candidates["idiom"] == [] and candidates["proverb"] == []
+    # Idioms and proverbs ran out: their 4 slots go to words.
+    assert kinds == {"word": 14, "grammar": 3, "conversation": 3, "idiom": 0, "proverb": 0}
+
+
+def test_once_the_dictionary_levels_run_out_the_words_come_from_ko6_many_senses_first(monkeypatch):
+    entries = [_entry("가다", level="KO1", rank="1"), _entry("-거든요", kind="grammar"),
+               {**_entry("물살", level="KO6"), "senses": "1"}, {**_entry("맥", level="KO6"), "senses": "3"},
+               {**_entry("손길", level="KO6"), "senses": "2"}]
+    monkeypatch.setattr(sources, "krdict_entries", lambda: entries)
+    monkeypatch.setattr(sources, "krdict_skipped", lambda: set())
+    kinds, quota, candidates = dedup.ko_candidates([{"expression": "가다", "level": "KO1"},
+                                                    {"expression": "-거든요", "level": "KO2"}], seed=1)
+    assert kinds == {"word": 17, "grammar": 0, "conversation": 3, "idiom": 0, "proverb": 0}
+    assert quota == {"KO6": 17}
+    assert [w["word"] for w in candidates["word"]][2] == "물살"
+    assert {w["word"] for w in candidates["word"][:2]} == {"맥", "손길"}
+
+
+def test_the_day_leaves_out_what_the_bulk_fill_chose_not_to_make(monkeypatch):
+    entries = [_entry("가게", level="KO1", rank="1"), _entry("바보", level="KO1", rank="2"),
+               _entry("-는구만", kind="grammar"), _entry("-거든요", kind="grammar")]
+    monkeypatch.setattr(sources, "krdict_entries", lambda: entries)
+    monkeypatch.setattr(sources, "krdict_skipped", lambda: {"바보", "-는구만"})
+    kinds, quota, candidates = dedup.ko_candidates([], seed=1)
+    assert [w["word"] for w in candidates["word"]] == ["가게"]
+    assert [g["word"] for g in candidates["grammar"]] == ["-거든요"]
+
+
+def test_the_skip_list_file_holds_the_fills_entries():
+    skipped = sources.krdict_skipped()
+    assert len(skipped) > 3000 and "바보" in skipped
 
 
 KO = {"expression": "올라가다", "level": "KO1", "usage_note": "낮은 데서 높은 데로 갈 때",
@@ -84,3 +115,42 @@ def test_the_bulk_fill_takes_one_kind_and_level_at_a_time(monkeypatch):
     assert [e["word"] for e in dedup.ko_pool([], "word", 5, "KO1")] == ["가다", "가방"]
     assert [e["word"] for e in dedup.ko_pool([], "idiom", 1)] == ["발을 끊다"]
     assert [e["word"] for e in dedup.ko_pool([], "word", 5, "KO1", skip={"가다"})] == ["가방"]
+
+
+def test_the_bulk_fill_splits_a_level_into_parts_that_stay_put(monkeypatch):
+    words = ["가방", "나무", "다리", "라면", "마음"]
+    monkeypatch.setattr(sources, "krdict_entries",
+                        lambda: [_entry(w, level="KO4", rank=str(r)) for r, w in enumerate(words, 1)])
+    assert [e["word"] for e in dedup.ko_pool([], "word", 9, "KO4", part=(1, 2))] == ["가방", "다리", "마음"]
+    assert [e["word"] for e in dedup.ko_pool([], "word", 9, "KO4", part=(2, 2))] == ["나무", "라면"]
+    # a saved card or a skip does not move the other entries to another part
+    saved = [{"expression": "가방", "level": "KO4"}]
+    assert [e["word"] for e in dedup.ko_pool(saved, "word", 9, "KO4", skip={"다리"}, part=(1, 2))] == ["마음"]
+    assert [e["word"] for e in dedup.ko_pool(saved, "word", 9, "KO4", part=(2, 2))] == ["나무", "라면"]
+
+
+def test_ko_options_lists_saved_cards_of_the_kind_that_can_still_be_an_option(monkeypatch, capsys):
+    import json
+    rows = [{"expression": "손님", "meaning_ko": "찾아온 사람", "level": "KO1"},
+            {"expression": "이웃", "meaning_ko": "가까이 사는 사람", "level": "KO1"},
+            {"expression": "주인", "meaning_ko": "가진 사람", "level": "KO1"},
+            {"expression": "고객", "meaning_ko": "물건을 사는 사람", "level": "KO3"}]
+    seen = []
+    monkeypatch.setattr(cards_db, "_get_all", lambda table, params: seen.append(params) or rows)
+    monkeypatch.setattr(cards_db, "option_uses", lambda lang: {"손님": 8, "이웃": 3})
+    notion_io.ko_options("word", "KO1", 5)
+    out = json.loads(capsys.readouterr().out)
+    # 손님 is on 8 cards already (the limit); the least used come first; only the asked level
+    assert [o["expression"] for o in out["options"]] == ["주인", "이웃"]
+    assert out["options"][1] == {"expression": "이웃", "meaning_ko": "가까이 사는 사람", "level": "KO1", "uses": 3}
+    assert seen[0]["style"] == "eq.word" and seen[0]["lang"] == "eq.ko"
+
+
+def test_option_pool_mixes_cards_used_equally_often(monkeypatch):
+    # Parallel lanes all took the first of the never-used cards (saved order), so the same words hit the limit (12-19).
+    rows = [{"expression": w, "meaning_ko": "뜻", "level": "KO4"} for w in ["나이프", "냅킨", "나팔", "단호박"]]
+    monkeypatch.setattr(cards_db, "_get_all", lambda table, params: rows)
+    monkeypatch.setattr(cards_db, "option_uses", lambda lang: {"냅킨": 2})
+    monkeypatch.setattr(cards_db.random, "shuffle", lambda xs: xs.reverse())
+    got = [o["expression"] for o in cards_db.option_pool("word", "KO4", 10)]
+    assert got == ["단호박", "나팔", "나이프", "냅킨"]

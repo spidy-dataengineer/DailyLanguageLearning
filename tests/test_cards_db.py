@@ -115,3 +115,12 @@ def test_moving_stars_reads_no_cards_when_nobody_starred_a_word(monkeypatch):
     read = []
     monkeypatch.setattr(cards_db, "_get_all", lambda table, params: read.append(table) or [])
     assert cards_db.move_stars("zh") == 0 and read == ["option_stars"]
+
+
+def test_cards_full_reads_the_korean_blank_form_the_card_check_needs(monkeypatch):
+    # fix-cards checks the changed card with check_card, which refuses a Korean card whose example_form is missing
+    # (12-21: every Korean fix was refused as "example_form (없음)").
+    seen = []
+    monkeypatch.setattr(cards_db, "_get_all", lambda table, params: seen.append(params) or [])
+    cards_db.cards_full(["c1"])
+    assert "example_form" in seen[0]["select"].split(",")

@@ -30,6 +30,23 @@ def norm(s: str) -> str:
     return _WS.sub(" ", s).strip()
 
 
+_HANGUL = re.compile(r"[가-힣]")
+_KO_NOTE = re.compile(r"\[[^\]]*\]")
+
+
+def _ko_key(s: str) -> str:
+    """A Korean expression's spelling without spaces, the dictionary's [ ] notes and its ( ) marks."""
+    return norm(_KO_NOTE.sub("", s or "")).replace(" ", "")
+
+
+_KO_OPT = re.compile(r"\([^)]*\)")
+
+
+def _ko_keys(s: str) -> set[str]:
+    """_ko_key with the dictionary's ( ) part kept and left out: 눈 뜨고(는) 못 보다 is also 눈 뜨고 못 보다."""
+    return {_ko_key(s), _ko_key(_KO_OPT.sub("", s or ""))}
+
+
 def similar(a: str, b: str, threshold: float = SIM_THRESHOLD) -> bool:
     """Conservative string-similarity safety net: catches exact repeats, case/punctuation
     variants, whole-phrase containment, reordering, and >=threshold string similarity.
@@ -41,6 +58,11 @@ def similar(a: str, b: str, threshold: float = SIM_THRESHOLD) -> bool:
     na, nb = norm(a), norm(b)
     if not na or not nb:
         return False
+    if _HANGUL.search(na) or _HANGUL.search(nb):
+        # Korean words are 2-4 syllables, so one syllable apart passes the ratio (대답하다 / 대하다) and a word sits
+        # inside the idioms built on it (떨어지다 / 간이 떨어지다): only the same spelling is a repeat (2026-12-19).
+        # check_candidates still lists the spellings inside each other for Claude to judge.
+        return bool(_ko_keys(a) & _ko_keys(b))
     if na == nb:
         return True
     short, long = sorted([na, nb], key=len)
@@ -98,11 +120,15 @@ def check_candidates(candidates, existing) -> dict:
             continue
         accepted.append(cand)
         ck, nc = _keys(cand), norm(cand)
+        kc = _ko_key(cand) if _HANGUL.search(nc) else ""
         need = 2 if _CJK.search(nc) else 1  # one shared character (好, 的) means nothing
         scored = []
         for e, ek in keyed:
             shared = len(ck & ek)
-            if shared >= need or (_CJK.search(nc) and nc in norm(e)):
+            ke = _ko_key(e) if kc else ""
+            # Korean: a spelling inside the other (그러게 / 그러게요, -냐니까 / -냐니까는), 3+ letters so 하다 is no match
+            inside = bool(kc and ke) and len(min(kc, ke, key=len)) >= 3 and (kc in ke or ke in kc)
+            if shared >= need or (_CJK.search(nc) and nc in norm(e)) or inside:
                 scored.append((-shared, e))
         if scored:
             related = [e for _, e in sorted(scored)[:RELATED_LIMIT]]
@@ -153,52 +179,73 @@ def hsk_candidates(existing_zh, total: int, below: int | None = None):
 KO_SHOWN = ("word", "homonym", "pos", "level", "pron", "ko_def", "en", "zh", "sentence_ex", "dialog_ex")
 
 
-def ko_candidates(existing_ko, seed: int = 0) -> tuple[dict, dict]:
-    """(word_quota, candidates) for the day's Korean cards (constants.KO_KINDS). Words come from the KO_FILL_LEVELS
-    levels of KO1–KO4 with the fewest cards (ties: the lower level), most frequent first (the 2003 list's rank), three
-    for each slot; grammar, idioms and proverbs four for each slot, those with a dialogue example first (the
-    dictionary gives one to the ones people say), shuffled by `seed` so the days do not walk the dictionary from ㄱ.
-    Conversational phrases have no list: the routine writes them. Entries a saved card already teaches are left out."""
+def ko_candidates(existing_ko, seed: int = 0) -> tuple[dict, dict, dict]:
+    """(kinds, word_quota, candidates) for the day's Korean cards. `kinds` is constants.KO_KINDS, except that grammar,
+    idioms or proverbs whose list has run out give their slots to words (2026-12-21, owner "KO6 낱말도 쓰기").
+    Grammar, idioms and proverbs: four for each slot, those with a dialogue example first (the dictionary gives one to
+    the ones people say), shuffled by `seed` so the days do not walk the dictionary from ㄱ. Words: the KO_FILL_LEVELS
+    levels of KO1–KO4 with the fewest cards that still have entries left (ties: the lower level), most frequent first
+    (the 2003 list's rank), three for each slot; once KO1–KO4 run out, KO6, which has no frequency to rank by: words
+    with more than one sense first (common words tend to have several), shuffled by `seed`, four for each slot.
+    Conversational phrases have no list: the routine writes them. Entries a saved card already teaches, and those the
+    bulk fill chose not to make (sources.krdict_skipped), are left out."""
     covered_norm = {norm(r["expression"]) for r in existing_ko}
     covered_raw = [r["expression"] for r in existing_ko]
     count = Counter(r["level"] for r in existing_ko)
     entries = sources.krdict_entries()
+    skipped = sources.krdict_skipped()
 
     def unused(pool, n):
         out = []
         for e in pool:
-            if norm(e["word"]) not in covered_norm and not similar_to_any(e["word"], covered_raw):
+            if (e["word"] not in skipped and norm(e["word"]) not in covered_norm
+                    and not similar_to_any(e["word"], covered_raw)):
                 out.append({k: e[k] for k in KO_SHOWN})
                 if len(out) == n:
                     break
         return out
 
-    levels = sorted(KO_WORD_LEVELS, key=lambda level: (count[level], KO_WORD_LEVELS.index(level)))[:KO_FILL_LEVELS]
-    base, extra = divmod(KO_KINDS["word"], len(levels))
-    quota = {level: base + (i < extra) for i, level in enumerate(levels)}
-    by_rank = sorted((e for e in entries if e["kind"] == "word" and e["level"] in quota),
-                     key=lambda e: int(e["rank2003"]) if e["rank2003"] else 10 ** 6)
-    candidates = {"word": [w for level in quota for w in unused((e for e in by_rank if e["level"] == level),
-                                                                 3 * quota[level])]}
+    candidates, kinds = {}, dict(KO_KINDS)
     for kind in ("grammar", "idiom", "proverb"):
         pool = [e for e in entries if e["kind"] == kind]
         random.Random(seed).shuffle(pool)
         pool.sort(key=lambda e: not e["dialog_ex"])
         candidates[kind] = unused(pool, 4 * KO_KINDS[kind])
-    return quota, candidates
+        if not candidates[kind]:
+            kinds["word"], kinds[kind] = kinds["word"] + kinds[kind], 0
+
+    by_rank = sorted((e for e in entries if e["kind"] == "word"),
+                     key=lambda e: int(e["rank2003"]) if e["rank2003"] else 10 ** 6)
+    left = {level: unused((e for e in by_rank if e["level"] == level), 3 * kinds["word"]) for level in KO_WORD_LEVELS}
+    levels = [level for level in sorted(KO_WORD_LEVELS, key=lambda level: (count[level], KO_WORD_LEVELS.index(level)))
+              if left[level]][:KO_FILL_LEVELS]
+    if levels:
+        base, extra = divmod(kinds["word"], len(levels))
+        quota = {level: base + (i < extra) for i, level in enumerate(levels)}
+        candidates["word"] = [w for level in quota for w in left[level][:3 * quota[level]]]
+    else:
+        pool = [e for e in entries if e["kind"] == "word" and e["level"] == "KO6"]
+        random.Random(seed).shuffle(pool)
+        pool.sort(key=lambda e: e["senses"] in ("", "1"))
+        quota = {"KO6": kinds["word"]}
+        candidates["word"] = unused(pool, 4 * kinds["word"])
+    return kinds, quota, candidates
 
 
-def ko_pool(existing_ko, kind: str, n: int, level: str = "", skip: set | None = None) -> list[dict]:
+def ko_pool(existing_ko, kind: str, n: int, level: str = "", skip: set | None = None,
+            part: tuple[int, int] = (1, 1)) -> list[dict]:
     """Up to n dictionary entries of one kind (and, for words, one level) that no saved card teaches yet, for the
     one-off bulk fill: words by the 2003 list's rank, the rest with a dialogue example first, both then in dictionary
     order. `skip` holds the entries (`word`) the session decided not to make, so they do not come back. One fill
-    session per kind and level, so two sessions never take the same entries."""
+    session per kind and level, so two sessions never take the same entries; `part` (i, k) splits a big level between k
+    sessions by each entry's place in the whole list, so the parts do not shift as cards are saved (12-19)."""
     covered_norm = {norm(r["expression"]) for r in existing_ko}
     covered_raw = [r["expression"] for r in existing_ko]
-    pool = [e for e in sources.krdict_entries() if e["kind"] == kind and (not level or e["level"] == level)
-            and e["word"] not in (skip or set())]
+    pool = [e for e in sources.krdict_entries() if e["kind"] == kind and (not level or e["level"] == level)]
     pool.sort(key=(lambda e: int(e["rank2003"]) if e["rank2003"] else 10 ** 6) if kind == "word"
               else (lambda e: not e["dialog_ex"]))
+    i, k = part
+    pool = [e for j, e in enumerate(pool) if j % k == i - 1 and e["word"] not in (skip or set())]
     out = []
     for e in pool:
         if norm(e["word"]) not in covered_norm and not similar_to_any(e["word"], covered_raw):

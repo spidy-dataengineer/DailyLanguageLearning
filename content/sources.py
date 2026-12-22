@@ -7,6 +7,7 @@ never breaks the daily run. No Notion access here (that lives in daily_notion.py
 from __future__ import annotations
 
 import gzip
+import json
 import os
 import random
 import re
@@ -249,6 +250,13 @@ def krdict_entries() -> list[dict]:
         except OSError as e:
             _log(f"krdict read failed: {e}")
     return _krdict_cache
+
+
+def krdict_skipped() -> set[str]:
+    """content/data/krdict-skip.json: the entries (`word`) the 2026-12-20 bulk fill chose not to make, with its reasons
+    in language-quiz docs/language-courses-2026-12-20/skip-reasons.jsonl. The day's cards leave them out too."""
+    with open(os.path.join(DATA_DIR, "krdict-skip.json"), encoding="utf-8") as f:
+        return set(json.load(f))
 
 
 # --- CC-CEDICT ---------------------------------------------------------------

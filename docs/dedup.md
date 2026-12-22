@@ -24,6 +24,17 @@ No similarity computation needed; scales forever. Which levels (2026-11-30): the
 fewest saved cards that still have unused words share the day's cards, so the levels stay roughly even; within a
 level, the next unused words, most common first (the list's corpus rank, 2026-12-01). The one-off fill (`fill zh`) does the same for levels under a target count.
 
+## Korean (2026-12-19)
+`similar` treats a Korean expression as a repeat only when its spelling is the same once spaces, the dictionary's
+`[ ]` notes and its `( )` marks are dropped (`간(이) 떨어지다` = `간이 떨어지다`, `가만두다` = `가만 두다`); the `( )` part is
+read both kept and left out, so `눈 뜨고(는) 못 보다` also matches a saved `눈 뜨고 못 보다` (the idiom lane saw those come
+back as candidates). Korean words are
+2–4 syllables, so the ratio called one syllable apart a repeat (`대답하다` / `대하다`, `강아지` / `강아지풀`), and
+containment called a word a repeat of the idioms built on it (`떨어지다` / `간이 떨어지다`). With 759 Korean cards saved this
+hid 256 dictionary entries from the bulk fill, most of them other words. `check ko` instead lists, under
+`check_meaning`, the saved cards whose spelling (3+ letters) sits inside the pick or around it (`그러게` / `그러게요`,
+`-냐니까` / `-냐니까는`); Claude judges whether that is the same expression in another form.
+
 ## When a vector DB would help (not now)
 `check` already does the "pre-filter, then Claude decides" split with word overlap instead of
 embeddings. Embeddings would only add synonyms that share no word (*postpone* / *put off*).
