@@ -14,7 +14,7 @@ from collections import Counter
 
 from content import sources
 from constants import (CEFR_FILL, EN1_BASICS, HSK_FILL_LEVELS, HSK_LEVELS, IELTS_SLOTS, KO_FILL_LEVELS, KO_KINDS,
-                       KO_WORD_LEVELS, SIM_THRESHOLD)
+                       KO_LEVELS, SIM_THRESHOLD)
 
 
 def _log(msg: str) -> None:
@@ -184,9 +184,8 @@ def ko_candidates(existing_ko, seed: int = 0) -> tuple[dict, dict, dict]:
     idioms or proverbs whose list has run out give their slots to words (2026-12-21, owner "KO6 낱말도 쓰기").
     Grammar, idioms and proverbs: four for each slot, those with a dialogue example first (the dictionary gives one to
     the ones people say), shuffled by `seed` so the days do not walk the dictionary from ㄱ. Words: the KO_FILL_LEVELS
-    levels of KO1–KO4 with the fewest cards that still have entries left (ties: the lower level), most frequent first
-    (the 2003 list's rank), three for each slot; once KO1–KO4 run out, KO6, which has no frequency to rank by: words
-    with more than one sense first (common words tend to have several), shuffled by `seed`, four for each slot.
+    levels with the fewest cards that still have entries left (ties: the lower level), most used first, three for each
+    slot. Their levels are the official list's (sources.ko_words).
     Conversational phrases have no list: the routine writes them. Entries a saved card already teaches, and those the
     bulk fill chose not to make (sources.krdict_skipped), are left out."""
     covered_norm = {norm(r["expression"]) for r in existing_ko}
@@ -214,36 +213,29 @@ def ko_candidates(existing_ko, seed: int = 0) -> tuple[dict, dict, dict]:
         if not candidates[kind]:
             kinds["word"], kinds[kind] = kinds["word"] + kinds[kind], 0
 
-    by_rank = sorted((e for e in entries if e["kind"] == "word"),
-                     key=lambda e: int(e["rank2003"]) if e["rank2003"] else 10 ** 6)
-    left = {level: unused((e for e in by_rank if e["level"] == level), 3 * kinds["word"]) for level in KO_WORD_LEVELS}
-    levels = [level for level in sorted(KO_WORD_LEVELS, key=lambda level: (count[level], KO_WORD_LEVELS.index(level)))
-              if left[level]][:KO_FILL_LEVELS]
-    if levels:
-        base, extra = divmod(kinds["word"], len(levels))
-        quota = {level: base + (i < extra) for i, level in enumerate(levels)}
-        candidates["word"] = [w for level in quota for w in left[level][:3 * quota[level]]]
-    else:
-        pool = [e for e in entries if e["kind"] == "word" and e["level"] == "KO6"]
-        random.Random(seed).shuffle(pool)
-        pool.sort(key=lambda e: e["senses"] in ("", "1"))
-        quota = {"KO6": kinds["word"]}
-        candidates["word"] = unused(pool, 4 * kinds["word"])
+    words = sources.ko_words()
+    left = {level: unused((e for e in words if e["level"] == level), 3 * kinds["word"]) for level in KO_LEVELS}
+    levels = [level for level in sorted(KO_LEVELS, key=lambda level: (count[level], level)) if left[level]][:KO_FILL_LEVELS]
+    base, extra = divmod(kinds["word"], len(levels) or 1)
+    quota = {level: base + (i < extra) for i, level in enumerate(levels)}
+    candidates["word"] = [w for level in quota for w in left[level][:3 * quota[level]]]
     return kinds, quota, candidates
 
 
 def ko_pool(existing_ko, kind: str, n: int, level: str = "", skip: set | None = None,
             part: tuple[int, int] = (1, 1)) -> list[dict]:
     """Up to n dictionary entries of one kind (and, for words, one level) that no saved card teaches yet, for the
-    one-off bulk fill: words by the 2003 list's rank, the rest with a dialogue example first, both then in dictionary
-    order. `skip` holds the entries (`word`) the session decided not to make, so they do not come back. One fill
+    one-off bulk fill: words from the official list, most used first (sources.ko_words), the rest with a dialogue
+    example first. `skip` holds the entries (`word`) the session decided not to make, so they do not come back. One fill
     session per kind and level, so two sessions never take the same entries; `part` (i, k) splits a big level between k
     sessions by each entry's place in the whole list, so the parts do not shift as cards are saved (12-19)."""
     covered_norm = {norm(r["expression"]) for r in existing_ko}
     covered_raw = [r["expression"] for r in existing_ko]
-    pool = [e for e in sources.krdict_entries() if e["kind"] == kind and (not level or e["level"] == level)]
-    pool.sort(key=(lambda e: int(e["rank2003"]) if e["rank2003"] else 10 ** 6) if kind == "word"
-              else (lambda e: not e["dialog_ex"]))
+    if kind == "word":
+        pool = [e for e in sources.ko_words() if not level or e["level"] == level]
+    else:
+        pool = sorted((e for e in sources.krdict_entries() if e["kind"] == kind and (not level or e["level"] == level)),
+                      key=lambda e: not e["dialog_ex"])
     i, k = part
     pool = [e for j, e in enumerate(pool) if j % k == i - 1 and e["word"] not in (skip or set())]
     out = []

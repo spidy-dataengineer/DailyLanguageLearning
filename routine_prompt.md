@@ -198,9 +198,9 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
      write things Koreans say all the time when talking, whose sense a dictionary does not give well
      (그러니까요 "I know, right", 잠깐만요, 어쩔 수 없죠), not yet saved.
      A kind at 0 or with an empty list gets no cards today; do not write ones from memory instead (the bulk fill
-     made or deliberately skipped every listed entry by 2026-12-20). Once KO1–KO4 ran out, the words come from
-     `KO6` (owner 2026-12-21), which has no frequency rank: take the ones a learner meets in daily talk, news or work
-     (바삭, 시리다, 옷깃, 헛소리) and skip literary, old or narrow ones (잔광, 출행), even if the day ends short.
+     made or deliberately skipped every listed entry by 2026-12-20). Words and their levels come from the
+     National Institute of Korean Language's level 1–6 list, most used first (owner 2026-12-22): take the ones a
+     learner meets in daily talk, news or work and skip literary, old or narrow ones, even if the day ends short.
    - Choose what a learner meets in daily life first. Skip candidates that are dictionary curiosities, very formal,
      archaic or narrowly technical, the bare particles and bound nouns (것, 수) unless you teach them in the phrase
      they live in, and idioms or proverbs today's Koreans rarely say. The list is a seed, not an order.

@@ -259,6 +259,23 @@ def krdict_skipped() -> set[str]:
         return set(json.load(f))
 
 
+def ko_official() -> dict[str, str]:
+    """content/data/ko-official.tsv: {word: KO1–KO6} from the National Institute of Korean Language's level 1–6 list
+    (2017), most used first (2026-12-22, owner). One-syllable words come last: the counts mix them with endings and
+    particles. A spelling the list gives several levels is left out."""
+    with open(os.path.join(DATA_DIR, "ko-official.tsv"), encoding="utf-8") as f:
+        return dict(line.rstrip("\n").split("\t") for line in f)
+
+
+def ko_words() -> list[dict]:
+    """The words of ko_official as dictionary entries (the first of each spelling), with its level and in its order."""
+    first: dict[str, dict] = {}
+    for e in krdict_entries():
+        if e["kind"] == "word":
+            first.setdefault(e["word"], e)
+    return [{**first[word], "level": level} for word, level in ko_official().items() if word in first]
+
+
 # --- CC-CEDICT ---------------------------------------------------------------
 
 _cedict_cache: dict[str, list] = {}

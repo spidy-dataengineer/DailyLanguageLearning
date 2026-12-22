@@ -1,6 +1,8 @@
 """Korean cards for the foreign-learner courses (2026-12-17): levels, the day's candidates, and the checks write makes."""
 import datetime as dt
 
+import pytest
+
 from content import dedup, sources
 from content.card_check import check_card
 from content.prepare_sources import ko_level
@@ -23,36 +25,54 @@ def test_levels_follow_the_dictionary_grade_and_the_2003_list():
     assert ko_level("idiom", "초급", "A") == ""
 
 
-def test_words_come_from_the_two_emptiest_levels_most_frequent_first(monkeypatch):
-    entries = [_entry("가다", level="KO1", rank="25"), _entry("가게", level="KO1", rank="1195"),
-               _entry("가방", level="KO1", rank="1530"), _entry("감기", level="KO2", rank="900"),
-               _entry("휴대폰", level="KO2"), _entry("해결", level="KO3", rank="40"), _entry("속도", level="KO4", rank="1"),
+OFFICIAL = sources.ko_official
+
+
+@pytest.fixture(autouse=True)
+def official(monkeypatch):
+    """The official list holds the test's own words at the levels their entries carry, in the order given."""
+    monkeypatch.setattr(sources, "ko_official",
+                        lambda: {e["word"]: e["level"] for e in sources.krdict_entries() if e["kind"] == "word"})
+
+
+def test_words_come_from_the_two_emptiest_levels_most_used_first(monkeypatch):
+    entries = [_entry("가다", level="KO1"), _entry("가게", level="KO1"), _entry("가방", level="KO1"),
+               _entry("감기", level="KO2"), _entry("휴대폰", level="KO2"), _entry("속도", level="KO6"),
                _entry("-거든요", kind="grammar", dialog="가: 왜? 나: 약속이 있거든요."), _entry("-는데요", kind="grammar")]
     monkeypatch.setattr(sources, "krdict_entries", lambda: entries)
-    saved = [{"expression": "가다", "level": "KO1"}, {"expression": "속도", "level": "KO4"},
-             {"expression": "해결", "level": "KO3"}, {"expression": "-는데요", "level": "KO2"}]
+    monkeypatch.setattr(sources, "ko_official", lambda: {"속도": "KO6", "가방": "KO1", "가다": "KO1", "가게": "KO1",
+                                                         "휴대폰": "KO2", "감기": "KO2"})
+    saved = [{"expression": "가다", "level": "KO1"}, {"expression": "-는데요", "level": "KO2"},
+             {"expression": "물살", "level": "KO6"}, {"expression": "맥", "level": "KO6"}]
     kinds, quota, candidates = dedup.ko_candidates(saved, seed=1)
-    # KO2 has 1 card, KO1 / KO3 / KO4 have 1 each: ties go to the lower level, so KO1 then KO2.
+    # KO3–KO5 have no cards but no entries either; KO1 and KO2 have one card each, KO6 two.
     assert quota == {"KO1": 7, "KO2": 7}
-    assert [w["word"] for w in candidates["word"]] == ["가게", "가방", "감기", "휴대폰"]
+    assert [w["word"] for w in candidates["word"]] == ["가방", "가게", "휴대폰", "감기"]
     assert [g["word"] for g in candidates["grammar"]] == ["-거든요"]
     assert candidates["idiom"] == [] and candidates["proverb"] == []
     # Idioms and proverbs ran out: their 4 slots go to words.
     assert kinds == {"word": 14, "grammar": 3, "conversation": 3, "idiom": 0, "proverb": 0}
 
 
-def test_once_the_dictionary_levels_run_out_the_words_come_from_ko6_many_senses_first(monkeypatch):
-    entries = [_entry("가다", level="KO1", rank="1"), _entry("-거든요", kind="grammar"),
-               {**_entry("물살", level="KO6"), "senses": "1"}, {**_entry("맥", level="KO6"), "senses": "3"},
-               {**_entry("손길", level="KO6"), "senses": "2"}]
-    monkeypatch.setattr(sources, "krdict_entries", lambda: entries)
-    monkeypatch.setattr(sources, "krdict_skipped", lambda: set())
-    kinds, quota, candidates = dedup.ko_candidates([{"expression": "가다", "level": "KO1"},
-                                                    {"expression": "-거든요", "level": "KO2"}], seed=1)
-    assert kinds == {"word": 17, "grammar": 0, "conversation": 3, "idiom": 0, "proverb": 0}
-    assert quota == {"KO6": 17}
-    assert [w["word"] for w in candidates["word"]][2] == "물살"
-    assert {w["word"] for w in candidates["word"][:2]} == {"맥", "손길"}
+def test_a_word_takes_the_official_level_and_words_off_the_list_stay_out(monkeypatch):
+    monkeypatch.setattr(sources, "krdict_entries", lambda: [_entry("엄청", level="KO6"), _entry("나무배", level="KO6")])
+    monkeypatch.setattr(sources, "ko_official", lambda: {"엄청": "KO3"})
+    kinds, quota, candidates = dedup.ko_candidates([], seed=1)
+    assert quota == {"KO3": 17} and kinds["word"] == 17
+    assert [(w["word"], w["level"]) for w in candidates["word"]] == [("엄청", "KO3")]
+    assert [w["word"] for w in dedup.ko_pool([], "word", 5, "KO3")] == ["엄청"]
+
+
+def test_no_words_left(monkeypatch):
+    monkeypatch.setattr(sources, "krdict_entries", lambda: [])
+    kinds, quota, candidates = dedup.ko_candidates([], seed=1)
+    assert quota == {} and candidates["word"] == []
+
+
+def test_the_official_list_file():
+    words = OFFICIAL()
+    assert len(words) > 9000 and set(words.values()) == {"KO1", "KO2", "KO3", "KO4", "KO5", "KO6"}
+    assert words["가다"] == "KO1" and "나무배" not in words
 
 
 def test_the_day_leaves_out_what_the_bulk_fill_chose_not_to_make(monkeypatch):
@@ -106,8 +126,8 @@ def test_a_korean_row_keeps_its_kind_and_form_and_other_rows_have_no_form_column
 
 
 def test_the_bulk_fill_takes_one_kind_and_level_at_a_time(monkeypatch):
-    entries = [_entry("가방", level="KO1", rank="1530"), _entry("가다", level="KO1", rank="25"),
-               _entry("감기", level="KO2", rank="900"), _entry("가늠을 보다", kind="idiom"),
+    entries = [_entry("가다", level="KO1"), _entry("가방", level="KO1"),
+               _entry("감기", level="KO2"), _entry("가늠을 보다", kind="idiom"),
                _entry("발을 끊다", kind="idiom", dialog="가: 요즘 안 와? 나: 발을 끊었어.")]
     monkeypatch.setattr(sources, "krdict_entries", lambda: entries)
     saved = [{"expression": "가다", "level": "KO1"}]

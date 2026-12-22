@@ -14,10 +14,7 @@ TARGETS = {"en": 30, "zh": 30, "ko": KO_DAILY}
 KO_KINDS = {"word": 10, "grammar": 3, "conversation": 3, "idiom": 2, "proverb": 2}
 KO_LEVELS = ["KO1", "KO2", "KO3", "KO4", "KO5", "KO6"]
 KO_STYLES = ["word", "grammar", "conversation", "slang", "idiom", "proverb"]  # a Korean card's kind, in cards.style
-KO_FILL_LEVELS = 2  # the day's words come from the levels of KO1–KO4 with the fewest cards (and entries left)
-# Once KO1–KO4 run out (the 2026-12-20 bulk fill), the words come from KO6 (36,043 words with no frequency to rank them
-# by; owner 2026-12-21 "KO6 낱말도 쓰기"). KO5 was made in full by the fill.
-KO_WORD_LEVELS = KO_LEVELS[:4]
+KO_FILL_LEVELS = 2  # the day's words come from this many levels, those with the fewest cards (and entries left)
 SIM_THRESHOLD = 0.85
 # The 2025 HSK syllabus lists by file number (drkameleon `newest`: 7 = the 7–9 band) and the card level each gives.
 HSK_LEVELS = {1: "HSK1", 2: "HSK2", 3: "HSK3", 4: "HSK4", 5: "HSK5", 6: "HSK6", 7: "HSK7-9"}
