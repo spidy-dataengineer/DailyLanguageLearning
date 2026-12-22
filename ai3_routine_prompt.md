@@ -131,3 +131,31 @@ When a rule of the 기준 table is added or changed, the cards made before it ar
    proposes fixes for the fails and the three checkers judge them.
 
 Reply in Korean, under 600 characters: the rule, cards judged (pass / fail / unsure), cards left, two fail examples.
+
+## Korean cards
+
+Not part of the daily runs: only when a session is told to check the Korean cards (owner 2026-12-22, all of them once;
+about 12,600). Do not start before the re-picked wrong options (language-quiz
+`docs/card-fixes-2026-12-22-korean-options/`) are in the database, or the changed cards are judged twice. The
+sections above hold, with these differences:
+
+- Parts: each checker works on one or more last characters of the card id (`0` to `f`), so sessions of the same checker
+  never take the same cards.
+- 검사: `python -m db.ai3_cards check-batch <checker> <part> <n> /tmp/k --korean`, files of 15 rows. `--ecdict` is not
+  needed. A row carries the card, `pronunciation`, `example_form` and `explanations` {en, zh}: read once, judge three
+  things, write three verdict objects: `{"card_id", "verdict", "reason"}` for the card and the same with
+  `"explain": "en"` and `"explain": "zh"` for each explanation. A proposed fix has no `explanations`: one verdict.
+  Save with `python -m db.ai3_cards save-reviews` as usual; it sends each verdict to its place and prints the counts
+  of the card and of each explanation.
+- Judge the card in Korean only: `meaning_ko` is a short Korean definition, `example_ko` and `example2_ko` are empty on
+  purpose, `docs/translation.md` does not apply. Judge the explanations by `docs/explanation.md` (rules 1-14, 15-17 for
+  Korean cards, 18 for zh, 19 for en). A wrong option that is also right is the card's fail, not the explanations'.
+- `AI-사전`: `dictionary` is 한국어기초사전, each homonym as `[pronunciation] definition (English / Chinese)`, first
+  sense only. The long-vowel mark `ː` is left out of cards on purpose. Conversation cards and some options are not in it.
+- `AI-되옮김`: the twin holds the Korean definition and both explanations. From each of the three, write the Korean
+  expression you expect before opening the file.
+- 고치기: `fix-batch <part> <n> <out> --korean`. The conjugated letters `example_form` must stay in `example` as they
+  are. `pronunciation`, expression, level and style cannot be changed there: skip with a note for the owner.
+- 설명: `python -m db.explanations_db` with `--korean en` and again with `--korean zh` on status, confirm, fix-batch,
+  write-batch and check-batch (for explanations rewritten after the first read). save and save-reviews know the
+  language from the batch file.

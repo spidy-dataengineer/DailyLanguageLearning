@@ -4,10 +4,12 @@ language-quiz docs/language-courses-2026-12-09/ai3-full-check.md); since 2026-12
 run `ai3-2026-12-09` and the card_fixes shapes stay those of ai3-full-check.md.
     python -m db.ai3_cards <command> ...
     check-batch <rule> <part> <n> <out-prefix> [--ecdict path]  proposed AI- fixes first, then unjudged cards, in files of 50
+                          (--korean: Korean cards, each with its two explanations, in files of 15)
     save-reviews <batch.json> <verdicts.json>
     decide <part>         approve or reject the proposed AI- fixes all three checkers judged
     apply <part>          write the approved AI- fixes to the cards (daily_notion.py fix-cards)
     fix-batch <part> <n> <out.json>   cards the three checkers, a rule re-check or the daily check failed, not fixed yet
+                          (--korean: Korean cards)
     option-batch <part> <n> <out.json>   cards whose explanation failed twice on a wrong option that is also right
     sweep-batch <rule> <since> <n> <out.json>   cards the re-check of one docs/card-quality.md rule (다시 검사) has
                           not judged yet; their verdicts go in as rule <rule>, run sweep-<rule>-<since>
@@ -28,7 +30,7 @@ import requests
 
 from db import explanations_db
 from db.cards_db import TIMEOUT, _get_all, _headers, _url, _when, cards_full
-from db.explanations_db import ALL, RULES, _dump, _part, _with_dictionary
+from db.explanations_db import (ALL, RULES, SHOWN, WRITTEN, _dump, _langs, _of_cards, _part, _with_dictionary)
 
 RUN = "ai3-2026-12-09"
 OPTION_NOTE = "배우는 쪽 오답 문제"
@@ -38,6 +40,8 @@ FIELDS = ("id", "lang", "level", "style", "expression", "meaning_ko", "example",
 SWEEP = "sweep-"  # run of a rule re-check: sweep-<rule>-<since>
 DAILY_DAYS = 3  # daily-* fails older than this were the 08:00 job's to fix (routine_prompt.md step 7 until 2026-12-15)
 CHUNK = 50
+KO_FIELDS = FIELDS + ("pronunciation", "example_form")
+KO_CHUNK = 15  # a Korean row also carries its two explanations
 KST = dt.timezone(dt.timedelta(hours=9))
 
 
@@ -52,16 +56,18 @@ def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat()
 
 
-def check_batch(rule: str, part: str, n: int, prefix: str, ecdict: str | None) -> dict:
+def check_batch(rule: str, part: str, n: int, prefix: str, ecdict: str | None, korean: bool = False) -> dict:
+    """Rows this checker has not judged, proposed fixes first. Korean cards (2026-12-22) come only when asked for: the
+    daily runs judge English and Chinese cards. A Korean row that is not a fix also carries its `explanations`
+    {en, zh}, so one read judges the card and both."""
     fixes = _get_all("card_fixes", {"select": "id,card_id,after", "status": "eq.proposed", "rules": "like.AI-*",
                                     "order": "id", **_part("card_id", part)})
     judged_fixes = {r["run"] for r in _get_all("card_reviews", {"select": "run", "run": "like.ai3-fix-*",
                                                                 "rule": f"eq.{rule}", "order": "id",
                                                                 **_part("card_id", part)})}
-    # Korean cards (2026-12-17) are not checked here yet: these checks read a Korean explanation of an English or
-    # Chinese card.
-    cards = {c["id"]: c for c in _get_all("cards", {"select": ",".join(FIELDS), "archived_at": "is.null", "lang": "in.(en,zh)",
-                                                     "order": "id", **_part("id", part)})}
+    cards = {c["id"]: c for c in _get_all("cards", {"select": ",".join(KO_FIELDS if korean else FIELDS),
+                                                     "archived_at": "is.null", "lang": _langs(korean), "order": "id",
+                                                     **_part("id", part)})}
     rows = [{**cards[f["card_id"]], **f["after"], "run": f"ai3-fix-{f['id']}"} for f in fixes
             if f"ai3-fix-{f['id']}" not in judged_fixes and f["card_id"] in cards][:n]
     n_fixes = len(rows)
@@ -71,26 +77,46 @@ def check_batch(rule: str, part: str, n: int, prefix: str, ecdict: str | None) -
                                                                   **_part("card_id", part)})}
         taken = {r["id"] for r in rows}
         rows += [{**c, "run": RUN} for i, c in cards.items() if i not in judged and i not in taken][:n - len(rows)]
+    if korean:
+        texts: dict[str, dict[str, dict]] = {}
+        for e in _many("card_explanations", {"select": ",".join(("card_id", "lang", "updated_at") + WRITTEN),
+                                             "order": "card_id"}, [r["id"] for r in rows if r["run"] == RUN]):
+            texts.setdefault(e["card_id"], {})[e["lang"]] = {k: e[k] for k in ("updated_at",) + WRITTEN}
+        rows = [{**r, "explanations": texts[r["id"]]} if r["id"] in texts else r for r in rows]
     if rule == "AI-사전":
         _with_dictionary(rows, ecdict)
     files = []
-    for k in range(0, len(rows), CHUNK):
-        part_rows = rows[k:k + CHUNK]
-        path = f"{prefix}-{k // CHUNK + 1}.json"
+    chunk = KO_CHUNK if korean else CHUNK
+    for k in range(0, len(rows), chunk):
+        part_rows = rows[k:k + chunk]
+        path = f"{prefix}-{k // chunk + 1}.json"
         _dump(path, {"rule": rule, "rows": part_rows})
         if rule == "AI-되옮김":
             _dump(path[:-len(".json")] + ".blind.json", [
                 {"id": r["id"], "lang": r["lang"], "meaning_ko": r["meaning_ko"], "example_ko": r["example_ko"],
-                 "example2_ko": r["example2_ko"], "option_meanings": [m for _, m in r["options"] or []]}
+                 "example2_ko": r["example2_ko"], "option_meanings": [m for _, m in r["options"] or []],
+                 **({"explanations": {lang: {f: e[f] for f in SHOWN} for lang, e in r["explanations"].items()}}
+                    if "explanations" in r else {})}
                 for r in part_rows])
         files.append(path)
     return {"rows": len(rows), "fixes": n_fixes, "files": files}
 
 
 def save_reviews(batch: dict, verdicts: list[dict]) -> dict:
+    """Adds one checker's verdicts. On Korean rows a verdict with `explain` (en, zh) is on that explanation, one
+    without it on the card."""
     rule, rows = batch["rule"], {r["id"]: r for r in batch["rows"]}
     if not rows:
         return {"saved": 0, "refused": []}
+    explained = {}
+    for lang in ("en", "zh"):
+        shown = [{"id": i, "updated_at": r["explanations"][lang]["updated_at"]} for i, r in rows.items()
+                 if lang in r.get("explanations", {})]
+        if shown:
+            explained[f"explanations {lang}"] = explanations_db.save_reviews(
+                {"rule": rule, "explain": lang, "cards": shown}, [v for v in verdicts if v.get("explain") == lang])
+    if explained:
+        verdicts = [v for v in verdicts if v.get("explain") not in ("en", "zh")]
     done = {(r["card_id"], r["run"]) for r in _many("card_reviews", {"select": "card_id,run", "rule": f"eq.{rule}"},
                                                     list(rows))}
     out, refused, seen = [], [], set()
@@ -114,7 +140,7 @@ def save_reviews(batch: dict, verdicts: list[dict]) -> dict:
         r = requests.post(_url("card_reviews"), headers=_headers("return=minimal"), json=out, timeout=TIMEOUT)
         if not r.ok:
             sys.exit(f"판정 넣기 실패 {r.status_code}: {r.text[:300]}")
-    return {"saved": len(out), "refused": refused, "missing": len(set(rows) - seen)}
+    return {"saved": len(out), "refused": refused, "missing": len(set(rows) - seen), **explained}
 
 
 def _mechanical(fix: dict, card: dict | None) -> str | None:
@@ -194,11 +220,11 @@ def apply(part: str) -> dict:
     entries = [{"id": f["card_id"], "expression": cards[f["card_id"]]["expression"], **f["after"]}
                for f in fixes if f["card_id"] in cards]
     result = _fix_cards(entries, dry_run=False) if entries else {"fixed": [], "refused": []}
-    done = {x["expression"] for x in result["fixed"]}
+    done = {x["id"] for x in result["fixed"]}
     applied = refused = 0
     for f in fixes:
         card = cards.get(f["card_id"])
-        if card and card["expression"] in done:
+        if card and f["card_id"] in done:
             _patch_fix(f["id"], {"status": "applied"})
             applied += 1
         else:
@@ -242,10 +268,10 @@ def fails_due(fails: list[dict], fixes: list[dict], changed_at: dict[str, str]) 
     return due
 
 
-def fix_batch(part: str, n: int, out: str) -> dict:
+def fix_batch(part: str, n: int, out: str, korean: bool = False) -> dict:
     verdicts: dict[str, dict[str, dict]] = {}
-    for v in _get_all("card_reviews", {"select": "card_id,rule,verdict,reason", "run": f"eq.{RUN}", "order": "id",
-                                       **_part("card_id", part)}):
+    for v in _get_all("card_reviews", {"select": "card_id,rule,verdict,reason,cards!inner(lang)", "run": f"eq.{RUN}",
+                                       "order": "id", **_of_cards(korean), **_part("card_id", part)}):
         verdicts.setdefault(v["card_id"], {})[v["rule"]] = v
     all_fixes = _get_all("card_fixes", {"select": "card_id,rules,status,after,note,created_at", "order": "id",
                                         **_part("card_id", part)})
@@ -256,7 +282,8 @@ def fix_batch(part: str, n: int, out: str) -> dict:
     fails = [v for v in _get_all("card_reviews", {"select": "card_id,rule,reason,reviewed_at,run", "verdict": "eq.fail",
                                                   "or": f"(run.like.{SWEEP}*,and(run.like.daily-*,reviewed_at.gte.{since}))",
                                                   "order": "id"}) if v["card_id"][-1] in part]
-    changed_at = {c["id"]: c["updated_at"] for c in _many("cards", {"select": "id,updated_at", "archived_at": "is.null"},
+    changed_at = {c["id"]: c["updated_at"] for c in _many("cards", {"select": "id,updated_at", "archived_at": "is.null",
+                                                                    "lang": _langs(korean)},
                                                           sorted({v["card_id"] for v in fails}), column="id")}
     others = fails_due(fails, all_fixes, changed_at)
 
@@ -286,7 +313,8 @@ def fix_batch(part: str, n: int, out: str) -> dict:
             reasons += [f"{v['rule']}: {v['reason']}" for v in others[i]["fails"]]
             first_try = first_try or others[i]["first_try"]
         c = cards[i]
-        rows.append({**{k: c[k] for k in FIELDS}, "rules": ", ".join(failing), "reasons": reasons,
+        rows.append({**{k: c[k] for k in (*FIELDS, "example_form") if korean or k in FIELDS},
+                     "rules": ", ".join(failing), "reasons": reasons,
                      "first_try": first_try})
     _dump(out, {"rows": rows})
     return {"rows": len(rows)}
@@ -343,11 +371,11 @@ def save_fixes(batch: dict, fixed: list[dict], skipped: list[dict]) -> dict:
     batch_name = "fix-" + dt.datetime.now(KST).date().isoformat()
     entries = [e for e in fixed if e.get("id") in rows]
     result = _fix_cards(entries, dry_run=True) if entries else {"fixed": [], "refused": []}
-    by_name = {x["expression"]: x for x in result["fixed"]}
+    by_id = {x["id"]: x for x in result["fixed"]}
     posts = []
     for e in entries:
         row = rows[e["id"]]
-        x = by_name.get(row["expression"])
+        x = by_id.get(row["id"])
         if x:
             posts.append({"card_id": row["id"], "batch": batch_name, "rules": row["rules"], "before": x["before"],
                           "after": x["after"], "status": "proposed", "note": ""})
@@ -380,6 +408,7 @@ def main(argv: list[str]) -> None:
     s.add_argument("n", type=int)
     s.add_argument("prefix")
     s.add_argument("--ecdict")
+    s.add_argument("--korean", action="store_true")
     s = sub.add_parser("save-reviews")
     s.add_argument("batch")
     s.add_argument("verdicts")
@@ -390,6 +419,8 @@ def main(argv: list[str]) -> None:
         s.add_argument("part")
         s.add_argument("n", type=int)
         s.add_argument("out")
+        if name == "fix-batch":
+            s.add_argument("--korean", action="store_true")
     s = sub.add_parser("sweep-batch")
     s.add_argument("rule")
     s.add_argument("since")
@@ -407,7 +438,7 @@ def main(argv: list[str]) -> None:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     if a.cmd == "check-batch":
-        result = check_batch(a.rule, a.part, a.n, a.prefix, a.ecdict)
+        result = check_batch(a.rule, a.part, a.n, a.prefix, a.ecdict, a.korean)
     elif a.cmd == "save-reviews":
         result = save_reviews(load(a.batch), load(a.verdicts))
     elif a.cmd == "decide":
@@ -415,7 +446,7 @@ def main(argv: list[str]) -> None:
     elif a.cmd == "apply":
         result = apply(a.part)
     elif a.cmd == "fix-batch":
-        result = fix_batch(a.part, a.n, a.out)
+        result = fix_batch(a.part, a.n, a.out, a.korean)
     elif a.cmd == "option-batch":
         result = option_batch(a.part, a.n, a.out)
     elif a.cmd == "sweep-batch":

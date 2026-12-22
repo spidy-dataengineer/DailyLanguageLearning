@@ -35,7 +35,7 @@ def test_writes_only_the_changed_fields_and_shows_them_before_and_after(monkeypa
                                                            "meaning_ko": "도대체"}])
     assert out["refused"] == []
     assert writes == [("c1", "on earth", {"options": options})]
-    assert out["fixed"] == [{"expression": "on earth", "before": {"options": CARD["options"]}, "after": {"options": options}}]
+    assert out["fixed"] == [{"id": CARD["id"], "expression": "on earth", "before": {"options": CARD["options"]}, "after": {"options": options}}]
 
 
 def test_refuses_what_the_morning_job_may_not_change_or_what_breaks_a_rule(monkeypatch, tmp_path, capsys):
@@ -66,5 +66,5 @@ def test_a_dry_run_checks_and_shows_the_change_without_writing(monkeypatch, tmp_
     out, writes = run_fix(monkeypatch, tmp_path, capsys, [{"id": "c1", "expression": "on earth", "usage_note": "의문사 뒤에서 '도대체'"}],
                           dry_run=True)
     assert writes == [] and out["dry_run"] is True
-    assert out["fixed"] == [{"expression": "on earth", "before": {"usage_note": CARD["usage_note"]},
+    assert out["fixed"] == [{"id": CARD["id"], "expression": "on earth", "before": {"usage_note": CARD["usage_note"]},
                              "after": {"usage_note": "의문사 뒤에서 '도대체'"}}]

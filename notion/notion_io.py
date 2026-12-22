@@ -703,7 +703,7 @@ def fix_cards(path: str, dry_run: bool = False) -> None:
         if problem:
             refused.append(problem)
         elif dry_run or cards_db.update_card(card["id"], name, change):
-            fixed.append({"expression": name, "before": {k: card[k] for k in change}, "after": change})
+            fixed.append({"id": card["id"], "expression": name, "before": {k: card[k] for k in change}, "after": change})
         else:
             refused.append(f"{name}: 쓰는 사이 표현이 바뀜")
     print(json.dumps({"dry_run": dry_run, "fixed": fixed, "refused": refused, "warnings": warnings},

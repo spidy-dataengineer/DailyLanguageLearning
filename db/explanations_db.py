@@ -12,6 +12,8 @@ A card's part is the last character of its id (`0`-`f`); a command given `0123` 
     python -m db.explanations_db save <batch.json> <written.json>
     python -m db.explanations_db save-reviews <batch.json> <verdicts.json>
     python -m db.explanations_db confirm [part]
+A Korean card has an English and a Chinese explanation: `--korean en` or `--korean zh` on status, write-batch,
+fix-batch, check-batch and confirm works on that one. Without it a command sees English and Chinese cards only.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ import sys
 import requests
 
 from content import sources
+from content.dedup import _ko_keys
 from content.explanation_check import check_explanation
 from db.cards_db import TIMEOUT, _get_all, _headers, _url, _when
 
@@ -47,17 +50,29 @@ def _part(column: str, part: str) -> dict:
     return {"or": "(" + ",".join(f"{column}.like.*{d}" for d in part) + ")"}
 
 
-def load(part: str) -> tuple[list[dict], dict[str, dict], dict[str, list[dict]]]:
+def _langs(korean) -> str:
+    return "eq.ko" if korean else "in.(en,zh)"
+
+
+def _of_cards(korean) -> dict:
+    """Keeps a card_* table's rows to those cards; the select needs `cards!inner(lang)`."""
+    return {"cards.lang": _langs(korean)}
+
+
+def load(part: str, korean: str = "") -> tuple[list[dict], dict[str, dict], dict[str, list[dict]]]:
     """The part's cards in use, their explanation rows by card id, and the verdicts on those rows by card id.
-    English and Chinese cards have one explanation language each, so a card has at most one row."""
-    cards = _get_all("cards", {"select": CARD_SELECT, "archived_at": "is.null", "lang": "in.(en,zh)", "order": "id",
+    English and Chinese cards have one explanation language each, and for Korean cards `korean` picks one, so a card
+    has at most one row."""
+    cards = _get_all("cards", {"select": CARD_SELECT, "archived_at": "is.null", "lang": _langs(korean), "order": "id",
                                **_part("id", part)})
-    rows = {r["card_id"]: r for r in _get_all("card_explanations", {"select": ROW_SELECT, "order": "card_id",
-                                                                    **_part("card_id", part)})}
+    rows = {r["card_id"]: r for r in _get_all("card_explanations", {
+        "select": ROW_SELECT + ",cards!inner(lang)", "order": "card_id", **_of_cards(korean),
+        **({"lang": f"eq.{korean}"} if korean else {}), **_part("card_id", part)})}
     reviews: dict[str, list[dict]] = {}
-    for lang in EXPLAIN.values():
-        for r in _get_all("card_reviews", {"select": "card_id,rule,verdict,reason,reviewed_at",
-                                           "run": f"like.ai3-{lang}-*", "order": "id", **_part("card_id", part)}):
+    for lang in [korean] if korean else EXPLAIN.values():
+        for r in _get_all("card_reviews", {"select": "card_id,rule,verdict,reason,reviewed_at,cards!inner(lang)",
+                                           "run": f"like.ai3-{lang}-*", "order": "id", **_of_cards(korean),
+                                           **_part("card_id", part)}):
             reviews.setdefault(r["card_id"], []).append(r)
     return cards, rows, reviews
 
@@ -103,16 +118,16 @@ def ready_cards(verdicts: list[dict], fixes: list[dict]) -> set[str]:
     return done - {f["card_id"] for f in fixes if f["status"] in ("proposed", "approved")}
 
 
-def _ready(part: str) -> set[str]:
-    verdicts = _get_all("card_reviews", {"select": "card_id,rule,verdict", "run": f"eq.{OLD_RUN}", "order": "id",
-                                         **_part("card_id", part)})
+def _ready(part: str, korean: str = "") -> set[str]:
+    verdicts = _get_all("card_reviews", {"select": "card_id,rule,verdict,cards!inner(lang)", "run": f"eq.{OLD_RUN}",
+                                         "order": "id", **_of_cards(korean), **_part("card_id", part)})
     fixes = _get_all("card_fixes", {"select": "card_id,rules,status", "order": "id", **_part("card_id", part)})
     return ready_cards(verdicts, fixes)
 
 
-def write_candidates(part: str) -> list[dict]:
-    cards, rows, _ = load(part)
-    return write_order(cards, rows, _ready(part))
+def write_candidates(part: str, korean: str = "") -> list[dict]:
+    cards, rows, _ = load(part, korean)
+    return write_order(cards, rows, _ready(part, korean))
 
 
 # --- batch files ------------------------------------------------------------------------------------------------
@@ -133,16 +148,35 @@ def _ecdict(keys: set[str], path: str) -> dict[str, str]:
     return found
 
 
+def _krdict() -> dict[str, list[dict]]:
+    """한국어기초사전's entries by spelling, read with and without their ( ) part (간(이) 떨어지다)."""
+    found: dict[str, list[dict]] = {}
+    for e in sources.krdict_entries():
+        for k in _ko_keys(e["word"]):
+            found.setdefault(k, []).append(e)
+    return found
+
+
+def _korean_senses(word: str, krdict: dict[str, list[dict]]) -> str:
+    """Each homonym's pronunciation, definition and English / Chinese words. The file holds an entry's first sense."""
+    entries = {id(e): e for k in sorted(_ko_keys(word)) for e in krdict.get(k, [])}.values()
+    return " | ".join(f"[{e['pron']}] {e['ko_def'][:80]} ({e['en']} / {e['zh']})" for e in entries)[:3 * CUT]
+
+
 def _with_dictionary(cards: list[dict], ecdict: str | None) -> None:
     """Adds `dictionary` {word: senses} for each card's expression and wrong options: CC-CEDICT's English senses for
-    Chinese cards, ECDICT's Chinese senses for English cards (docs/explanation.md 기준 사전). "" = not there."""
+    Chinese cards, ECDICT's Chinese senses for English cards, 한국어기초사전 for Korean cards (docs/explanation.md 기준
+    사전). "" = not there."""
     words = {c["id"]: [c["expression"]] + [o[0] for o in c.get("options") or []] for c in cards}
     english = {k for c in cards if c["lang"] == "en" for w in words[c["id"]] for k in _variants(w)}
     if english and not ecdict:
         sys.exit("영어 카드가 있어 --ecdict <ecdict.csv 경로> 필요")
     found = _ecdict(english, ecdict) if english else {}
+    krdict = _krdict() if any(c["lang"] == "ko" for c in cards) else {}
     for c in cards:
-        if c["lang"] == "zh":
+        if c["lang"] == "ko":
+            c["dictionary"] = {w: _korean_senses(w, krdict) for w in words[c["id"]]}
+        elif c["lang"] == "zh":
             c["dictionary"] = {w: "; ".join(f"[{e['pinyin']}] {'/'.join(e['meanings'])}"
                                             for e in sources.cedict_readings(w))[:CUT] for w in words[c["id"]]}
         else:
@@ -160,17 +194,17 @@ def _dump(path: str, data) -> None:
         json.dump(data, f, ensure_ascii=False, indent=1)
 
 
-def export_write(path: str, cards: list[dict], ecdict: str | None) -> int:
+def export_write(path: str, cards: list[dict], ecdict: str | None, korean: str = "") -> int:
     """A writer's batch: each card with its Korean note and dictionary senses."""
     out = [_card(c, note=True) for c in cards]
     _with_dictionary(out, ecdict)
-    _dump(path, {"kind": "write", "cards": out})
+    _dump(path, {"kind": "write", "explain": korean, "cards": out})
     return len(out)
 
 
-def export_fix(path: str, part: str, n: int, ecdict: str | None) -> int:
+def export_fix(path: str, part: str, n: int, ecdict: str | None, korean: str = "") -> int:
     """A writer's batch of rows to fix: the card, the text as it is and why the checkers failed it."""
-    cards, rows, reviews = load(part)
+    cards, rows, reviews = load(part, korean)
     out = []
     for c in cards:
         row = rows.get(c["id"])
@@ -179,14 +213,14 @@ def export_fix(path: str, part: str, n: int, ecdict: str | None) -> int:
                        if r["verdict"] != "pass"]
             out.append({**_card(c, note=True), "explanation": {f: row[f] for f in WRITTEN}, "reasons": reasons})
     _with_dictionary(out, ecdict)
-    _dump(path, {"kind": "fix", "cards": out})
+    _dump(path, {"kind": "fix", "explain": korean, "cards": out})
     return len(out)
 
 
-def export_check(path: str, rule: str, part: str, n: int, ecdict: str | None) -> int:
+def export_check(path: str, rule: str, part: str, n: int, ecdict: str | None, korean: str = "") -> int:
     """A checker's batch: rows whose current text `rule` has not judged. The back-translating checker also gets
     `<out>.blind.json` with the explanation alone, to translate before it opens the cards."""
-    cards, rows, reviews = load(part)
+    cards, rows, reviews = load(part, korean)
     out = []
     for c in cards:
         row = rows.get(c["id"])
@@ -196,7 +230,7 @@ def export_check(path: str, rule: str, part: str, n: int, ecdict: str | None) ->
                         "updated_at": row["updated_at"]})
     if rule == "AI-사전":
         _with_dictionary(out, ecdict)
-    _dump(path, {"kind": "check", "rule": rule, "cards": out})
+    _dump(path, {"kind": "check", "rule": rule, "explain": korean, "cards": out})
     if rule == "AI-되옮김":
         _dump(path[:-len(".json")] + ".blind.json" if path.endswith(".json") else path + ".blind",
               [{"id": c["id"], "back_translate_into": c["lang"], **{f: c["explanation"][f] for f in SHOWN}}
@@ -234,7 +268,7 @@ def save(batch: dict, written: list[dict]) -> dict:
             good[card["id"]] = exp
     changed = []
     if good:
-        rows = [{"card_id": i, "lang": EXPLAIN[cards[i]["lang"]],
+        rows = [{"card_id": i, "lang": batch.get("explain") or EXPLAIN[cards[i]["lang"]],
                  **{f: _clean(e.get(f)) if f == "options" else _clean(e.get(f) or "") for f in WRITTEN}}
                 for i, e in good.items()]
         r = requests.post(_url("card_explanations"), headers=_headers("resolution=merge-duplicates,return=representation"),
@@ -260,11 +294,12 @@ def save_reviews(batch: dict, verdicts: list[dict]) -> dict:
     exported = {c["id"]: c for c in batch["cards"]}
     if not exported:
         return {"saved": 0, "refused": []}
-    rows = {r["card_id"]: r for r in _get_all("card_explanations", {"select": "card_id,lang,updated_at",
-                                                                    **_ids(exported)})}
+    rows = {r["card_id"]: r for r in _get_all("card_explanations", {
+        "select": "card_id,lang,updated_at", **({"lang": f"eq.{batch['explain']}"} if batch.get("explain") else {}),
+        **_ids(exported)})}
     judged = {r["card_id"] for r in _get_all("card_reviews", {"select": "card_id,run,reviewed_at",
                                                               "rule": f"eq.{rule}", **_ids(exported)})
-              if r["run"].startswith(("ai3-en-", "ai3-zh-")) and r["card_id"] in rows
+              if r["card_id"] in rows and r["run"].startswith(f"ai3-{rows[r['card_id']]['lang']}-")
               and _when(r["reviewed_at"]) > _when(rows[r["card_id"]]["updated_at"])}
     today = dt.datetime.now(KST).date().isoformat()
     out, refused, seen = [], [], set()
@@ -294,9 +329,9 @@ def save_reviews(batch: dict, verdicts: list[dict]) -> dict:
     return {"saved": len(out), "refused": refused, "missing": len(set(exported) - seen - judged)}
 
 
-def confirm(part: str) -> int:
+def confirm(part: str, korean: str = "") -> int:
     """Sets confirmed_at on the rows all three checkers passed as they are now. A row changed meanwhile is left."""
-    cards, rows, reviews = load(part)
+    cards, rows, reviews = load(part, korean)
     done = 0
     for c in cards:
         row = rows.get(c["id"])
@@ -310,11 +345,11 @@ def confirm(part: str) -> int:
     return done
 
 
-def status(part: str) -> dict:
+def status(part: str, korean: str = "") -> dict:
     """How many cards stand where, by explanation language; `check` also by the checker still to judge. `write` cards
     are ready to explain, `wait` ones wait for the old-card check."""
-    cards, rows, reviews = load(part)
-    ready = _ready(part)
+    cards, rows, reviews = load(part, korean)
+    ready = _ready(part, korean)
     out: dict[str, dict[str, int]] = {}
     for c in cards:
         row = rows.get(c["id"])
@@ -322,7 +357,7 @@ def status(part: str) -> dict:
             state = "write" if c["id"] in ready else "wait"
         else:
             state = row_state(row, reviews.get(c["id"], []), c["card_explain_source"])
-        counts = out.setdefault(EXPLAIN[c["lang"]], {})
+        counts = out.setdefault(korean or EXPLAIN[c["lang"]], {})
         counts[state] = counts.get(state, 0) + 1
         if state == "check":
             for rule in set(RULES) - set(current(row, reviews.get(c["id"], []))):
@@ -334,7 +369,9 @@ def main(argv: list[str]) -> None:
     p = argparse.ArgumentParser(prog="python -m db.explanations_db")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("status", "confirm"):
-        sub.add_parser(name).add_argument("part", nargs="?", default=ALL)
+        s = sub.add_parser(name)
+        s.add_argument("part", nargs="?", default=ALL)
+        s.add_argument("--korean", choices=("en", "zh"), default="")
     for name in ("write-batch", "fix-batch", "check-batch"):
         s = sub.add_parser(name)
         if name == "check-batch":
@@ -343,6 +380,7 @@ def main(argv: list[str]) -> None:
         s.add_argument("n", type=int)
         s.add_argument("out")
         s.add_argument("--ecdict")
+        s.add_argument("--korean", choices=("en", "zh"), default="")
     for name, second in (("save", "written"), ("save-reviews", "verdicts")):
         s = sub.add_parser(name)
         s.add_argument("batch")
@@ -351,15 +389,15 @@ def main(argv: list[str]) -> None:
     if getattr(a, "part", ALL).strip(ALL):
         sys.exit(f"몫은 {ALL} 중 글자들")
     if a.cmd == "status":
-        result = status(a.part)
+        result = status(a.part, a.korean)
     elif a.cmd == "confirm":
-        result = {"confirmed": confirm(a.part)}
+        result = {"confirmed": confirm(a.part, a.korean)}
     elif a.cmd == "write-batch":
-        result = {"cards": export_write(a.out, write_candidates(a.part)[:a.n], a.ecdict)}
+        result = {"cards": export_write(a.out, write_candidates(a.part, a.korean)[:a.n], a.ecdict, a.korean)}
     elif a.cmd == "fix-batch":
-        result = {"cards": export_fix(a.out, a.part, a.n, a.ecdict)}
+        result = {"cards": export_fix(a.out, a.part, a.n, a.ecdict, a.korean)}
     elif a.cmd == "check-batch":
-        result = {"cards": export_check(a.out, a.rule, a.part, a.n, a.ecdict)}
+        result = {"cards": export_check(a.out, a.rule, a.part, a.n, a.ecdict, a.korean)}
     else:
         with open(a.batch, encoding="utf-8") as f, open(getattr(a, "written", None) or a.verdicts, encoding="utf-8") as g:
             batch, given = json.load(f), json.load(g)
