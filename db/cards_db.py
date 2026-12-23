@@ -58,11 +58,12 @@ def reachable() -> dict:
 
 
 def saved_rows(lang: str) -> list[dict]:
-    """Every card of the language still in use, in the shape dedup and the candidate lists read."""
-    rows = _get_all("cards", {"select": "expression,level,origin,source_url", "lang": f"eq.{lang}",
-                              "archived_at": "is.null", "order": "id"})
-    return [{"expression": r["expression"], "level": r["level"], "source": r["origin"] or "",
-             "source_url": r["source_url"]} for r in rows]
+    """Every card of the language, in the shape dedup and the candidate lists read. A card taken out (archived_at) is
+    here too, so its word is not made again; without level and source, so the level mix counts only cards in use."""
+    rows = _get_all("cards", {"select": "expression,level,origin,source_url,archived_at", "lang": f"eq.{lang}",
+                              "order": "id"})
+    return [{"expression": r["expression"], "level": "" if r["archived_at"] else r["level"],
+             "source": "" if r["archived_at"] else r["origin"] or "", "source_url": r["source_url"]} for r in rows]
 
 
 def card_row(item: dict, lang: str, options: list | None, audio_url: str | None, today: dt.date) -> dict:

@@ -124,3 +124,18 @@ def test_cards_full_reads_the_korean_blank_form_the_card_check_needs(monkeypatch
     monkeypatch.setattr(cards_db, "_get_all", lambda table, params: seen.append(params) or [])
     cards_db.cards_full(["c1"])
     assert "example_form" in seen[0]["select"].split(",")
+
+
+def test_a_card_taken_out_still_counts_as_saved_but_not_for_its_level(monkeypatch):
+    asked = {}
+
+    def rows(table, params):
+        asked.update(params)
+        return [{"expression": "-는구먼", "level": "KO3", "origin": "krdict", "source_url": None, "archived_at": None},
+                {"expression": "-는구만", "level": "KO3", "origin": "krdict", "source_url": "u", "archived_at": "2026-12-23"}]
+
+    monkeypatch.setattr(cards_db, "_get_all", rows)
+    live, out = cards_db.saved_rows("ko")
+    assert "archived_at" not in asked
+    assert live == {"expression": "-는구먼", "level": "KO3", "source": "krdict", "source_url": None}
+    assert out == {"expression": "-는구만", "level": "", "source": "", "source_url": "u"}
