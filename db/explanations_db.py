@@ -42,6 +42,8 @@ WRITTEN = ("meaning", "example", "example2", "usage_note", "options", "writer_no
 SHOWN = ("meaning", "example", "example2", "options")  # what the back-translating checker reads first
 CUT = 200  # characters kept of one dictionary entry
 KST = dt.timezone(dt.timedelta(hours=9))
+KO_DAYS = 14
+KO_CHECKED = dt.datetime(2026, 12, 23, 23, tzinfo=dt.timezone.utc)  # 08:00 KST; the cards made from this morning on are not checked yet
 
 
 def _part(column: str, part: str) -> dict:
@@ -54,16 +56,25 @@ def _langs(korean) -> str:
     return "eq.ko" if korean else "in.(en,zh)"
 
 
+def _cards(korean) -> dict:
+    """The filter on `cards`. Every Korean card was checked once by 2026-12-24, so the daily runs read only those added
+    or changed lately, not all 13,000 again (Supabase counts every byte sent)."""
+    if not korean:
+        return {"lang": _langs(korean)}
+    since = max(dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=KO_DAYS), KO_CHECKED)
+    return {"lang": _langs(korean), "updated_at": f"gte.{since.strftime('%Y-%m-%dT%H:%M:%SZ')}"}
+
+
 def _of_cards(korean) -> dict:
     """Keeps a card_* table's rows to those cards; the select needs `cards!inner(lang)`."""
-    return {"cards.lang": _langs(korean)}
+    return {f"cards.{k}": v for k, v in _cards(korean).items()}
 
 
 def load(part: str, korean: str = "") -> tuple[list[dict], dict[str, dict], dict[str, list[dict]]]:
     """The part's cards in use, their explanation rows by card id, and the verdicts on those rows by card id.
     English and Chinese cards have one explanation language each, and for Korean cards `korean` picks one, so a card
     has at most one row."""
-    cards = _get_all("cards", {"select": CARD_SELECT, "archived_at": "is.null", "lang": _langs(korean), "order": "id",
+    cards = _get_all("cards", {"select": CARD_SELECT, "archived_at": "is.null", "order": "id", **_cards(korean),
                                **_part("id", part)})
     rows = {r["card_id"]: r for r in _get_all("card_explanations", {
         "select": ROW_SELECT + ",cards!inner(lang)", "order": "card_id", **_of_cards(korean),

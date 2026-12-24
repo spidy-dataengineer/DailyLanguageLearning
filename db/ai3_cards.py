@@ -30,7 +30,7 @@ import requests
 
 from db import explanations_db
 from db.cards_db import TIMEOUT, _get_all, _headers, _url, _when, cards_full
-from db.explanations_db import (ALL, RULES, SHOWN, WRITTEN, _dump, _langs, _of_cards, _part, _with_dictionary)
+from db.explanations_db import (ALL, RULES, SHOWN, WRITTEN, _dump, _cards, _langs, _of_cards, _part, _with_dictionary)
 
 RUN = "ai3-2026-12-09"
 OPTION_NOTE = "배우는 쪽 오답 문제"
@@ -66,14 +66,18 @@ def check_batch(rule: str, part: str, n: int, prefix: str, ecdict: str | None, k
                                                                 "rule": f"eq.{rule}", "order": "id",
                                                                 **_part("card_id", part)})}
     cards = {c["id"]: c for c in _get_all("cards", {"select": ",".join(KO_FIELDS if korean else FIELDS),
-                                                     "archived_at": "is.null", "lang": _langs(korean), "order": "id",
+                                                     "archived_at": "is.null", "order": "id", **_cards(korean),
                                                      **_part("id", part)})}
+    if korean:  # a fix of an older card, after a learner's report
+        cards |= {c["id"]: c for c in _many("cards", {"select": ",".join(KO_FIELDS), "archived_at": "is.null", "lang": _langs(korean)},
+                                            sorted({f["card_id"] for f in fixes} - set(cards)), column="id")}
     rows = [{**cards[f["card_id"]], **f["after"], "run": f"ai3-fix-{f['id']}"} for f in fixes
             if f"ai3-fix-{f['id']}" not in judged_fixes and f["card_id"] in cards][:n]
     n_fixes = len(rows)
     if len(rows) < n:
-        judged = {r["card_id"] for r in _get_all("card_reviews", {"select": "card_id", "run": f"eq.{RUN}",
+        judged = {r["card_id"] for r in _get_all("card_reviews", {"select": "card_id,cards!inner(lang)", "run": f"eq.{RUN}",
                                                                   "rule": f"eq.{rule}", "order": "id",
+                                                                  **_of_cards(korean),
                                                                   **_part("card_id", part)})}
         taken = {r["id"] for r in rows}
         rows += [{**c, "run": RUN} for i, c in cards.items() if i not in judged and i not in taken][:n - len(rows)]

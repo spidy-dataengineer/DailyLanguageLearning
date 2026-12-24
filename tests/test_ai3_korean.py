@@ -87,3 +87,25 @@ def test_two_cards_of_the_same_spelling_keep_their_own_fix(monkeypatch):
     monkeypatch.setattr(ai3.requests, "post", lambda url, json, **k: posted.append(json) or type("R", (), {"ok": True, "status_code": 201}))
     ai3.save_fixes({"rows": rows}, [{"id": r["id"], "expression": "과장", "meaning_ko": r["id"]} for r in rows], [])
     assert {p["card_id"]: p["after"]["meaning_ko"] for p in posted} == {"k1": "k1", "k2": "k2"}
+
+
+def test_korean_runs_read_only_cards_added_or_changed_lately(monkeypatch, tmp_path):
+    monkeypatch.setattr(ex, "KO_DAYS", 9999)  # whatever today is, the start is KO_CHECKED
+    asked = []
+    database(monkeypatch, asked)
+    ai3.check_batch("AI-원어민", ex.ALL, 9, str(tmp_path / "c"), None, korean=True)
+    ex.load(ex.ALL, "en")
+    big = [p for t, p in asked if t == "cards" or (t == "card_reviews" and "ai3-fix" not in p["run"])]
+    assert len(big) == 4 and all((p.get("updated_at") or p["cards.updated_at"]) == "gte.2026-12-23T23:00:00Z" for p in big)
+    asked.clear()
+    ex.load(ex.ALL)
+    assert not any("updated_at" in p or "cards.updated_at" in p for _, p in asked)
+
+
+def test_a_proposed_fix_of_an_older_korean_card_is_still_judged(monkeypatch, tmp_path):
+    def get(table, params):
+        if table == "card_fixes":
+            return [{"id": 7, "card_id": "k1", "after": {"usage_note": "new"}}]
+        return [dict(CARD)] if table == "cards" and "updated_at" not in params else []
+    monkeypatch.setattr(ai3, "_get_all", get)
+    assert ai3.check_batch("AI-원어민", ex.ALL, 9, str(tmp_path / "c"), None, korean=True)["fixes"] == 1

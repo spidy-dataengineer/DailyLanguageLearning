@@ -79,7 +79,11 @@ Steps:
    고칠 안 in the explanation's language. When the card's own wrong option means the same as its expression, fail
    with `[options N] 배우는 쪽 오답 문제: …`. Write `/tmp/e-verdicts.json`, then
    `python -m db.explanations_db save-reviews /tmp/e.json /tmp/e-verdicts.json`.
-4. Each save prints saved, refused, missing: fix what you can and retry once.
+4. Korean cards: read "Korean cards" below, then `python -m db.ai3_cards check-batch <your checker> 0123456789abcdef 60 /tmp/k --korean`
+   (three verdict objects per card), and explanations rewritten since their first check:
+   `python -m db.explanations_db check-batch <your checker> 0123456789abcdef 60 /tmp/ke.json --korean en`, again with
+   `/tmp/kz.json --korean zh`.
+5. Each save prints saved, refused, missing: fix what you can and retry once.
 
 Reply in Korean, under 800 characters: cards and fixes judged (pass / fail / unsure), explanations judged (same),
 the most common problems with the rule and one short example each.
@@ -111,7 +115,10 @@ card_fixes row keeps its before and after, so a fix can be undone.
    `{"card_id", "meaning", "example", "example2", "usage_note", "options", "writer_note"}` per card. For each file run
    `python -m content.explanation_check <batch> <written>` until it prints 거부 0, then
    `python -m db.explanations_db save <batch> <written>`.
-4. `python -m db.explanations_db status`.
+4. Korean cards: read "Korean cards" below, then steps 2 and 3 again with `--korean` on
+   `python -m db.ai3_cards fix-batch 0123456789abcdef 60 /tmp/kfix.json`, and with `--korean en` and then `--korean zh`
+   on the `python -m db.explanations_db` commands `confirm`, `fix-batch` and `write-batch`.
+5. `python -m db.explanations_db status`, and with `--korean en`.
 
 Reply in Korean, under 1,000 characters: approved, rejected, applied, refused; cards proposed and skipped (rules
 most fixed, three examples `표현: 칸 전 → 후`); explanations confirmed, fixed, written; the status line; cards now
@@ -134,13 +141,11 @@ Reply in Korean, under 600 characters: the rule, cards judged (pass / fail / uns
 
 ## Korean cards
 
-Not part of the daily runs: only when a session is told to check the Korean cards (owner 2026-12-22, all of them once;
-about 12,600). Do not start before the re-picked wrong options (language-quiz
-`docs/card-fixes-2026-12-22-korean-options/`) are in the database, or the changed cards are judged twice. The
-sections above hold, with these differences:
+Every card made up to 2026-12-23 was checked once and settled by 2026-12-24. Since then the daily runs check the new
+ones (about 20 a day; owner 2026-12-24): with `--korean` the commands read only cards added or changed in the last 14
+days. A Korean card is shown to learners only once its explanation is confirmed. The sections above hold, with these
+differences:
 
-- Parts: each checker works on one or more last characters of the card id (`0` to `f`), so sessions of the same checker
-  never take the same cards.
 - 검사: `python -m db.ai3_cards check-batch <checker> <part> <n> /tmp/k --korean`, files of 15 rows. `--ecdict` is not
   needed. A row carries the card, `pronunciation`, `example_form` and `explanations` {en, zh}: read once, judge three
   things, write three verdict objects: `{"card_id", "verdict", "reason"}` for the card and the same with
@@ -150,6 +155,10 @@ sections above hold, with these differences:
 - Judge the card in Korean only: `meaning_ko` is a short Korean definition, `example_ko` and `example2_ko` are empty on
   purpose, `docs/translation.md` does not apply. Judge the explanations by `docs/explanation.md` (rules 1-14, 15-17 for
   Korean cards, 18 for zh, 19 for en). A wrong option that is also right is the card's fail, not the explanations'.
+- 정답-02 on a Korean card: the blank question uses `example` and shows the learner's translation under it (the
+  explanation's `example`, en or zh), and the meaning questions show the explanation's meanings. A wrong option fails
+  only when it also fits the blank read with the en or the zh translation; fitting the Korean sentence alone is not a
+  fail (owner 2026-12-22). `example2` has no blank.
 - `AI-사전`: `dictionary` is 한국어기초사전, each homonym as `[pronunciation] definition (English / Chinese)`, first
   sense only. The long-vowel mark `ː` is left out of cards on purpose. Conversation cards and some options are not in it.
 - `AI-되옮김`: the twin holds the Korean definition and both explanations. From each of the three, write the Korean

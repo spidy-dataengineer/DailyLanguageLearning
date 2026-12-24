@@ -240,13 +240,14 @@ Then run `python daily_notion.py check-db`. It reads one card id from the databa
      shaky claims about feeling or strength (`... 보다 더 오래 가는 느낌`).
    - `options`: three wrong options of the **same kind** (a word for a word, an ending for an ending, a proverb
      for a proverb), `[[expression, 한국어 뜻], x3]`, following `docs/options.md` like any card: near in shape and
-     length, clearly not the same meaning, not fitting `example`'s blank. When `lint` refuses a length, choose
+     length, clearly not the same meaning, not fitting `example`'s blank read with its translation. When `lint` refuses a length, choose
      another wrong option; never stretch a 뜻 with extra modifiers to reach the length (오답-01).
      **They must be tempting: the same topic as the answer** (`docs/options.md` 3), so only a learner who knows the
      answer's meaning rules them out (충전 → 결제·송금·환전; 진료소 → 보건소·약국·응급실), not random words of the same
      part of speech (충전 → 고깃집·비탈길·반려묘; the bulk fill made this mistake, 12-20). An option need not be a saved
-     card: any real word of the level, with its own short 뜻. Put each into `example`'s blank: if it fits, change the
-     option or make the example say more.
+     card: any real word of the level, with its own short 뜻. Put each into `example`'s blank and read the en and the
+     zh `example` with it (the quiz shows the learner's translation under the blank, owner 2026-12-22): if it still
+     fits, change the option or make the example say more. Fitting the Korean sentence alone is fine.
    - `explanations`: `{"en": {...}, "zh": {...}}`, each with `meaning`, `example` (a translation of `example`),
      `example2` (of `example2`, `""` when there is none), `usage_note` and `options` (the three wrong options'
      meanings, in the card's order), written for a learner who speaks that language, following
